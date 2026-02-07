@@ -1,0 +1,30 @@
+name: deadwoodseg
+channels:
+  - pytorch
+  - nvidia
+  - conda-forge
+dependencies:
+  - python=3.10
+  - pip
+  - numpy
+  - scipy
+  - pandas
+  - tqdm
+  - matplotlib
+  - opencv
+  - shapely
+  - geopandas
+  - rasterio
+  - pyproj
+  - fiona
+  - gdal
+  - jupyterlab
+  - pytorch
+  - torchvision
+  - pytorch-cuda=12.1
+  - pip:
+      - git+https://github.com/facebookresearch/segment-anything.git
+      - albumentations
+      - timm
+      - lightning
+      - segmentation-models-pytorch

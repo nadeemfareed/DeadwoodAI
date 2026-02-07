@@ -1,0 +1,17 @@
+[project]
+name = "deadwoodai"
+version = "0.1.0"
+description = "Deadwood segmentation and log extraction pipeline using SAM + postprocessing."
+requires-python = ">=3.10"
+dependencies = [
+  "tqdm",
+  "pyyaml",
+  "numpy",
+  "opencv-python",
+  "rasterio",
+  "shapely",
+  "geopandas",
+  "fiona",
+  "pyproj",
+  "rtree",
+]

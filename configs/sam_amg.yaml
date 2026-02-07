@@ -1,0 +1,55 @@
+﻿# DeadwoodSeg – SAM Automatic Mask Generation (RGB) – tuned for downed woody debris recall
+# + preprocessing (percentile clip + gamma + CLAHE) for better thin-feature visibility
+# + AUTO output path (save next to input tif)
+
+input_tif: "E:/DAP/Sycan_grass/Sycan_Grass_whole_unit_ortho_x3.tif"
+sam_checkpoint: "C:/Users/nadee.NFAREED1106/DeadwoodSeg/models/sam_vit_h_4b8939.pth"
+model_type: "vit_h"
+device: "auto"
+
+# Save outputs next to the input GeoTIFF:
+# <input_folder>/<input_stem>_sam_segments.gpkg
+out_gpkg: "AUTO"
+out_layer: "sam_segments"
+
+# ----------------------------
+# Tiling (large orthos)
+# ----------------------------
+use_tiles: true
+tile_size: 1024
+overlap: 256
+
+# ----------------------------
+# SAM Automatic Mask Generator tuning
+# ----------------------------
+points_per_side: 32
+pred_iou_thresh: 0.65
+stability_score_thresh: 0.75
+box_nms_thresh: 0.9
+min_mask_region_area: 40
+
+# ----------------------------
+# Polygon filters (map units²)
+# ----------------------------
+min_poly_area_map: 0.0
+max_poly_area_map: 1.0e12
+simplify_tolerance: 0.0
+
+# ----------------------------
+# Preprocessing (per-tile before SAM)
+# ----------------------------
+preprocess:
+  enable: true
+  clip_percentiles: [1.0, 99.0]
+  gamma: 1.20
+  per_channel: true
+
+  clahe:
+    enable: true
+    clip_limit: 2.0
+    tile_grid_size: 8
+
+  unsharp:
+    enable: false
+    amount: 0.5
+    radius: 1.5
