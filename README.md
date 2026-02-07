@@ -1,123 +1,97 @@
-DeadwoodAI
+# DeadwoodAI
 
-DeadwoodAI is a lightweight, GIS-ready toolbox for detecting and segmenting deadwood and log features from UAV orthomosaic imagery using Meta AI's Segment Anything Model (SAM).
+**DeadwoodAI** is a lightweight, GIS-ready toolbox for detecting and segmenting deadwood and log features from UAV orthomosaic imagery using Meta AI’s **Segment Anything Model (SAM)**.
 
-The toolbox preserves geospatial metadata and produces outputs suitable for ecological analysis, biomass estimation, and wildfire fuel mapping workflows.
+The toolbox preserves geospatial metadata and produces outputs suitable for:
+
+- ecological analysis
+- biomass estimation
+- wildfire fuel mapping
+- GIS-based workflows
 
 DeadwoodAI is designed for:
 
-UAV orthomosaic processing
+- UAV orthomosaic processing
+- large-area segmentation via tiling
+- automated mask generation
+- post-processing into GIS vector products
 
-large-area segmentation using tiling
+---
 
-automated mask generation
+## Table of Contents
 
-post-processing into vector GIS products
+- [Features](#features)
+- [Requirements](#requirements)
+- [Installation](#installation)
+  - [Option A – Conda + pip (recommended)](#option-a--conda--pip-recommended)
+  - [Option B – Conda environment YAML](#option-b--conda-environment-yaml)
+- [Quick Start](#quick-start)
+- [Configuration](#configuration)
+  - [Example configuration](#example-configuration)
+  - [Key configuration parameters](#key-configuration-parameters)
+- [Post-processing Utilities](#post-processing-utilities)
+- [Repository Structure](#repository-structure)
+- [Troubleshooting](#troubleshooting)
+- [Citation & Acknowledgements](#citation--acknowledgements)
+- [Planned Improvements](#planned-improvements)
 
-Table of Contents
+---
 
-Features
-
-Requirements
-
-Installation
-
-Option A – Conda + pip (recommended)
-
-Option B – Conda environment YAML
-
-Quick Start
-
-Configuration
-
-Example configuration
-
-Key configuration parameters
-
-Post-processing utilities
-
-Repository structure
-
-Troubleshooting
-
-Citation and acknowledgements
-
-Planned improvements
-
-Features
+## Features
 
 DeadwoodAI provides:
 
-• Automatic mask generation using SAM (AMG)
-• Direct processing of UAV GeoTIFF orthomosaics
-• Preservation of georeferencing information
-• Tile-based processing for large mosaics
-• Config-driven execution using YAML
-• GIS-friendly outputs for downstream analysis
-• Post-processing utilities for merging and metric computation
+- Automatic mask generation using SAM (AMG)
+- Direct processing of UAV GeoTIFF orthomosaics
+- Preservation of geospatial metadata
+- Tile-based processing for large mosaics
+- YAML-config driven execution
+- GIS-ready outputs
+- Post-processing utilities for merging and metric extraction
 
 Typical outputs include:
 
-raster masks
+- segmentation masks
+- merged vector layers
+- per-object shape metrics
+- GIS-ready datasets
 
-merged vector layers
+---
 
-object shape metrics
+## Requirements
 
-GIS-ready datasets
-
-Requirements
-Operating systems
-
+### Operating Systems
 Tested on:
 
-Windows 10/11
+- Windows 10/11
+- Linux (expected to work)
 
-Linux (expected to work)
+### Software
 
-Software
+- Python 3.10 recommended
+- Conda or Miniconda
+- Git
+- CUDA-enabled GPU strongly recommended
 
-Python 3.10 (recommended)
+### Hardware
 
-Conda or Miniconda
+- NVIDIA GPU recommended for performance
+- CPU execution supported but slower
 
-Git
+---
 
-CUDA-enabled GPU strongly recommended
+## Installation
 
-Hardware
-
-NVIDIA GPU recommended for performance
-
-CPU execution supported but slower
-
-Installation
-Option A – Conda + pip (Recommended)
+### Option A – Conda + pip (recommended)
 
 Create environment:
 
+```bash
 conda create -n DeadwoodAI python=3.10 -y
 conda activate DeadwoodAI
 python -m pip install --upgrade pip
-
-
-Install PyTorch (example for CUDA 12.1):
-
 pip install --index-url https://download.pytorch.org/whl/cu121 torch torchvision torchaudio
-
-
-Install Segment Anything:
-
-pip install "git+https://github.com/facebookresearch/segment-anything.git"
-
-
-Install DeadwoodAI:
-
 pip install -e .
-
-
-Verify GPU:
-
 python -c "import torch; print(torch.__version__); print('cuda:', torch.cuda.is_available()); print('devices:', torch.cuda.device_count())"
 
 Option B – Conda environment YAML
@@ -128,10 +102,9 @@ pip install "git+https://github.com/facebookresearch/segment-anything.git"
 
 
 If CUDA conflicts occur, prefer Option A.
-
 Quick Start
 
-Edit configuration:
+Edit configuration file:
 
 configs/sam_amg.yaml
 
@@ -141,11 +114,11 @@ Run segmentation:
 python -m deadwoodai.sam.run_amg_geotiff --config configs/sam_amg.yaml
 
 
-Outputs will be written to the configured output directory.
+Outputs are written to the configured output directory.
 
 Configuration
 
-DeadwoodAI runs entirely from YAML configuration files.
+DeadwoodAI workflows are controlled through YAML configuration files.
 
 Example configuration
 device: auto
@@ -167,12 +140,12 @@ min_mask_region_area: 1000
 Key configuration parameters
 Parameter	Description
 device	auto / cuda / cpu
-model_type	SAM backbone (vit_h, vit_l, vit_b)
+model_type	SAM backbone type
 checkpoint	Path to SAM checkpoint
 input_geotiff	Single GeoTIFF input
-input_dir	Folder of GeoTIFFs
+input_dir	Folder of GeoTIFF inputs
 output_dir	Output directory
-tile_size	Tile size for large rasters
+tile_size	Tile size for large images
 tile_overlap	Tile overlap pixels
 points_per_side	AMG sampling density
 pred_iou_thresh	Mask IoU threshold
@@ -180,24 +153,24 @@ stability_score_thresh	Mask stability threshold
 min_mask_region_area	Minimum mask size
 Post-processing Utilities
 
-Post-processing scripts are located in:
+Scripts are located in:
 
 src/deadwoodai/post/
 
 
-Typical steps include:
+Typical post-processing tasks include:
 
-• merging tile outputs
-• computing shape metrics
-• generating merged GIS layers
-• computing object statistics
+merging tiled outputs
 
-Example usage:
+computing object metrics
+
+generating merged GIS layers
+
+computing object statistics
+
+Example:
 
 python -m deadwoodai.post.merge_logs_and_add_metrics --help
-
-
-Scripts should expose CLI help for consistent usage.
 
 Repository Structure
 DeadwoodAI/
@@ -242,16 +215,16 @@ install NVIDIA drivers
 
 reinstall CUDA PyTorch wheels
 
-or use CPU mode via config
+or run with device: cpu
 
 PowerShell errors
 
-Do not copy prompts like:
+Do not copy prompts such as:
 
 (base) PS C:\>
 
 
-Only execute commands themselves.
+Only execute commands.
 
 Citation & Acknowledgements
 
@@ -264,3 +237,19 @@ PyTorch ecosystem
 rasterio, geopandas, shapely, pyproj
 
 Please cite SAM when publishing results.
+
+Planned Improvements
+
+Upcoming enhancements include:
+
+Unified CLI interfaces
+
+Automated batch processing
+
+Improved tiling & stitching
+
+Interactive visualization utilities
+
+Performance optimization
+
+Documentation and tutorial
