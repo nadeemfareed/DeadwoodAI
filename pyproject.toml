@@ -1,3 +1,7 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
 [project]
 name = "deadwoodai"
 version = "0.1.0"
@@ -15,3 +19,7 @@ dependencies = [
   "pyproj",
   "rtree",
 ]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["deadwoodai*"]
