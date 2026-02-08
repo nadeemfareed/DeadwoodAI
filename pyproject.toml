@@ -6,19 +6,47 @@ build-backend = "setuptools.build_meta"
 name = "deadwoodai"
 version = "0.1.0"
 description = "Deadwood segmentation and log extraction pipeline using SAM + postprocessing."
+readme = "README.md"
 requires-python = ">=3.10"
+license = { file = "LICENSE" }
+
 dependencies = [
   "tqdm",
   "pyyaml",
   "numpy",
   "opencv-python",
+
+  # geo stack (works best via conda-forge on Windows, but ok to list here)
   "rasterio",
   "shapely",
   "geopandas",
   "fiona",
   "pyproj",
   "rtree",
+
+  # plotting used by postprocessing distribution plots
+  "matplotlib",
 ]
+
+[project.optional-dependencies]
+# Web/app visualization extras (optional)
+app = [
+  "plotly",
+  "folium",
+  "streamlit-folium",
+  "pandas>=2.0,<3.0",
+]
+
+# Dev tools (format, lint, tests)
+dev = [
+  "pytest",
+  "ruff",
+  "black",
+]
+
+[project.scripts]
+# This MUST point to cli.py (you already have deadwoodai/cli.py)
+deadwoodai = "deadwoodai.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["."]
