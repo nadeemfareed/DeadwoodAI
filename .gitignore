@@ -1,39 +1,90 @@
-# python
+# =========================
+# Python
+# =========================
 __pycache__/
-*.pyc
-*.pyo
+*.py[cod]
+*$py.class
+
+# C extensions
+*.so
 *.pyd
+*.dll
+*.dylib
+
+# Packaging / build
 *.egg-info/
+.eggs/
 build/
 dist/
-.venv/
-.env
+pip-wheel-metadata/
+*.egg
 
-# conda
+# Virtual environments
+.venv/
+venv/
+env/
+.env/
+
+# =========================
+# Conda
+# =========================
 .conda/
 *.conda
+conda-meta/
 
-# IDE
+# =========================
+# Tool caches
+# =========================
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# =========================
+# IDE / editors
+# =========================
 .vscode/
 .idea/
+*.code-workspace
 .Rproj.user/
 *.Rproj
 
-# outputs / data
+# OS junk
+.DS_Store
+Thumbs.db
+
+# =========================
+# Project outputs / data
+# =========================
 data/
 outputs/
 checkpoints/
+logs/
+tmp/
+temp/
+
+# Raster data
 *.tif
 *.tiff
+
+# Vector data
 *.gpkg
 *.shp
 *.shx
 *.dbf
 *.prj
 *.cpg
+*.geojson
+
+# Logs
 *.log
 
-# model weights
+# =========================
+# Model weights / checkpoints
+# =========================
 *.pth
 *.pt
 *.ckpt
+*.onnx
+*.h5
