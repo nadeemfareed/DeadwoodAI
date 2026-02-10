@@ -21,6 +21,17 @@ It provides:
 - Repository structure
 
 ---
+## 🔄 Processing Workflow
+
+```mermaid
+flowchart TD
+    A[Input GeoTIFF / Orthomosaic] --> B[SAM Segmentation]
+    B --> C[Mask Polygons]
+    C --> D[Post-processing]
+    D --> E[Cleaned Deadwood Objects]
+    E --> F[Metric Extraction]
+    F --> G[Plots & Indicators]
+    G --> H[Reports & Analysis]
 
 ## Features
 ### Segmentation (SAM)
