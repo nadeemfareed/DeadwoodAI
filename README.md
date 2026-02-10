@@ -1,255 +1,282 @@
 # DeadwoodAI
 
-**DeadwoodAI** is a lightweight, GIS-ready toolbox for detecting and segmenting deadwood and log features from UAV orthomosaic imagery using Meta AI’s **Segment Anything Model (SAM)**.
+DeadwoodAI is a lightweight toolbox for extracting **deadwood / log features** from UAV orthomosaics using **Meta’s Segment Anything Model (SAM)** and exporting **GIS-ready outputs** for downstream analysis.
 
-The toolbox preserves geospatial metadata and produces outputs suitable for:
-
-- ecological analysis
-- biomass estimation
-- wildfire fuel mapping
-- GIS-based workflows
-
-DeadwoodAI is designed for:
-
-- UAV orthomosaic processing
-- large-area segmentation via tiling
-- automated mask generation
-- post-processing into GIS vector products
+It provides:
+1) SAM-based polygon segmentation from GeoTIFF orthomosaics  
+2) A unified post-processing pipeline to compute shape metrics, filter log candidates, merge duplicates, and optionally straighten logs
 
 ---
 
-## Table of Contents
-
-- [Features](#features)
-- [Requirements](#requirements)
-- [Installation](#installation)
-  - [Option A – Conda + pip (recommended)](#option-a--conda--pip-recommended)
-  - [Option B – Conda environment YAML](#option-b--conda-environment-yaml)
-- [Quick Start](#quick-start)
-- [Configuration](#configuration)
-  - [Example configuration](#example-configuration)
-  - [Key configuration parameters](#key-configuration-parameters)
-- [Post-processing Utilities](#post-processing-utilities)
-- [Repository Structure](#repository-structure)
-- [Troubleshooting](#troubleshooting)
-- [Citation & Acknowledgements](#citation--acknowledgements)
-- [Planned Improvements](#planned-improvements)
+## Contents
+- Features
+- Requirements
+- Installation
+- Getting started (end-to-end)
+- Configuration (SAM YAML)
+- Post-processing pipeline (deadwood detection + GIS outputs)
+- Outputs (what files you get)
+- Troubleshooting
+- Citation / Acknowledgements
+- Repository structure
 
 ---
 
 ## Features
+### Segmentation (SAM)
+- Run SAM Automatic Mask Generator (AMG) on UAV orthomosaic GeoTIFFs
+- Preserve georeferencing
+- Export polygons to GeoPackage (`.gpkg`) for GIS workflows
 
-DeadwoodAI provides:
-
-- Automatic mask generation using SAM (AMG)
-- Direct processing of UAV GeoTIFF orthomosaics
-- Preservation of geospatial metadata
-- Tile-based processing for large mosaics
-- YAML-config driven execution
-- GIS-ready outputs
-- Post-processing utilities for merging and metric extraction
-
-Typical outputs include:
-
-- segmentation masks
-- merged vector layers
-- per-object shape metrics
-- GIS-ready datasets
+### Post-processing (Deadwood detection + GIS)
+- Compute shape metrics (area, perimeter, elongation, compactness, min-rot-rect length/width, L/W ratio)
+- Plot metric distributions + quantiles to help tune thresholds
+- Filter log candidates using geometry rules
+- Merge duplicate/overlapping polygons into single logs
+- Optional log “straightening” using centerline-based geometry cleanup
+- Export GIS layers as Shapefiles (`.shp`) for ArcGIS/QGIS
 
 ---
 
 ## Requirements
-
-### Operating Systems
-Tested on:
-
-- Windows 10/11
-- Linux (expected to work)
-
-### Software
-
+- Windows 10/11 (tested) or Linux
 - Python 3.10 recommended
-- Conda or Miniconda
-- Git
-- CUDA-enabled GPU strongly recommended
-
-### Hardware
-
-- NVIDIA GPU recommended for performance
-- CPU execution supported but slower
+- NVIDIA GPU strongly recommended (CUDA-enabled PyTorch)
+- `git` installed (required to install Segment Anything)
 
 ---
 
 ## Installation
 
-### Option A – Conda + pip (recommended)
+> **Important (Windows):** always run installation commands **from the repo root**:
+> `C:\git\DeadwoodAI`
+>
+> If you run `pip install -e .` from another folder, pip may try to parse the wrong `pyproject.toml`.
 
-Create environment:
+### Option A — Conda + pip (recommended)
 
-```bash
+```powershell
+# 1) create env
 conda create -n DeadwoodAI python=3.10 -y
 conda activate DeadwoodAI
-python -m pip install --upgrade pip
-pip install --index-url https://download.pytorch.org/whl/cu121 torch torchvision torchaudio
-pip install -e .
-python -c "import torch; print(torch.__version__); print('cuda:', torch.cuda.is_available()); print('devices:', torch.cuda.device_count())"
 
-Option B – Conda environment YAML
-conda env create -f environment/deadwoodai.yml
-conda activate DeadwoodAI
-pip install -e .
+# 2) upgrade pip
+python -m pip install --upgrade pip
+
+# 3) install CUDA PyTorch (example: CUDA 12.1)
+pip install --index-url https://download.pytorch.org/whl/cu121 torch torchvision torchaudio
+
+# 4) install Segment Anything
 pip install "git+https://github.com/facebookresearch/segment-anything.git"
 
+# 5) install DeadwoodAI (editable dev mode)
+cd C:\git\DeadwoodAI
+pip install -e .
 
-If CUDA conflicts occur, prefer Option A.
-Quick Start
+# 6) verify GPU
+python -c "import torch; print(torch.__version__); print('cuda:', torch.cuda.is_available()); print('devices:', torch.cuda.device_count())"
+Option B — Environment YAML
+cd C:\git\DeadwoodAI
+conda env create -f .\environment\deadwoodai.yml
+conda activate DeadwoodAI
 
-Edit configuration file:
+pip install "git+https://github.com/facebookresearch/segment-anything.git"
+pip install -e .
+If you see CUDA / solver conflicts, prefer Option A.
+
+Getting started (end-to-end)
+0) Download a SAM checkpoint
+Download the SAM checkpoint (example):
+
+sam_vit_h_4b8939.pth
+
+Place it somewhere like:
+
+C:\models\sam_vit_h_4b8939.pth
+
+1) Configure SAM (YAML)
+Edit:
 
 configs/sam_amg.yaml
 
+Quick edit from PowerShell:
 
-Run segmentation:
+notepad .\configs\sam_amg.yaml
+2) Run segmentation (GeoTIFF → GeoPackage polygons)
+cd C:\git\DeadwoodAI
+conda activate DeadwoodAI
 
-python -m deadwoodai.sam.run_amg_geotiff --config configs/sam_amg.yaml
+python -m deadwoodai.sam.run_amg_geotiff --config .\configs\sam_amg.yaml
+Output: a .gpkg containing polygon segments
+Default layer name: sam_segments
 
+3) Run post-processing (deadwood detection + GIS outputs)
+This step performs:
 
-Outputs are written to the configured output directory.
+metric computation
 
-Configuration
+filtering (deadwood/log candidates)
 
-DeadwoodAI workflows are controlled through YAML configuration files.
+merging duplicates
 
-Example configuration
+optional straightening
+
+GIS exports
+
+cd C:\git\DeadwoodAI
+conda activate DeadwoodAI
+
+python -m deadwoodai.post.postprocess_pipeline `
+  --in "D:\uav\orthos\site01_sam_segments.gpkg" `
+  --out_dir "D:\uav\outputs\site01_post" `
+  --min_area 0.5 `
+  --min_elong 8 `
+  --max_compact 0.25 `
+  --min_lw 6 `
+  --primary_dup 0.90 `
+  --secondary_dup 0.70 `
+  --secondary_dn 1.5 `
+  --straighten
+Tip: The best way to tune thresholds is to inspect:
+out_dir\plots\metric_quantiles.txt + the PNG distribution plots.
+
+Configuration (SAM YAML)
+A typical configs/sam_amg.yaml looks like:
+
+# Device: cpu | cuda | auto
 device: auto
+
+# SAM model type: vit_h | vit_l | vit_b
 model_type: vit_h
+
+# Path to SAM checkpoint
 checkpoint: "C:/models/sam_vit_h_4b8939.pth"
 
+# Input orthomosaic
 input_geotiff: "D:/uav/orthos/site01.tif"
-output_dir: "D:/uav/outputs/site01_sam"
 
+# Output GeoPackage (AUTO writes next to the input tif)
+out_gpkg: "AUTO"
+out_layer: "sam_segments"
+
+# Optional tiling for huge orthos
+use_tiling: true
 tile_size: 2048
 tile_overlap: 128
 
+# AutomaticMaskGenerator parameters
 points_per_side: 32
 pred_iou_thresh: 0.88
 stability_score_thresh: 0.92
 crop_n_layers: 1
 min_mask_region_area: 1000
+Post-processing pipeline (what it does)
+Input:
 
-Key configuration parameters
-Parameter	Description
-device	auto / cuda / cpu
-model_type	SAM backbone type
-checkpoint	Path to SAM checkpoint
-input_geotiff	Single GeoTIFF input
-input_dir	Folder of GeoTIFF inputs
-output_dir	Output directory
-tile_size	Tile size for large images
-tile_overlap	Tile overlap pixels
-points_per_side	AMG sampling density
-pred_iou_thresh	Mask IoU threshold
-stability_score_thresh	Mask stability threshold
-min_mask_region_area	Minimum mask size
-Post-processing Utilities
+*.gpkg from SAM (polygons)
 
-Scripts are located in:
+Processing:
 
-src/deadwoodai/post/
+Ensures projected CRS in meters (UTM if input is geographic)
 
+Computes metrics:
 
-Typical post-processing tasks include:
+area_m2, perim_m, elong, compact
 
-merging tiled outputs
+min bounding geometry length/width: mbg_len_m, mbg_wid_m, lw_ratio
 
-computing object metrics
+Saves plots/quantiles for tuning
 
-generating merged GIS layers
+Filters log candidates using thresholds:
 
-computing object statistics
+--min_area
 
-Example:
+--min_elong
 
-python -m deadwoodai.post.merge_logs_and_add_metrics --help
+--max_compact
 
-Repository Structure
-DeadwoodAI/
-│
-├── configs/
-│   └── sam_amg.yaml
-│
-├── environment/
-│   └── deadwoodai.yml
-│
-├── src/deadwoodai/
-│   ├── sam/
-│   │   ├── run_amg_geotiff.py
-│   │   └── utils_geo.py
-│   │
-│   ├── post/
-│   │   ├── merge_logs_and_add_metrics.py
-│   │   ├── add_shape_metrics_and_merge.py
-│   │   └── straighten_logs_centerline.py
-│   │
-│   └── utils/
-│
-└── README.md
+--min_lw
+
+Merges duplicate/overlapping polygons into final logs
+
+Optional: straightens logs using centerline cleanup
+
+Outputs are exported for ArcGIS/QGIS use.
+
+Outputs (files you get)
+When you run postprocess_pipeline, your --out_dir will contain:
+
+raw_metrics.shp
+All SAM polygons with computed metrics
+
+plots\
+Distribution PNGs + metric_quantiles.txt
+
+log_candidates.shp
+Filtered candidates (deadwood/log-like shapes)
+
+logs_merged.shp
+Final merged logs layer
+
+logs_merged_straightened.shp
+Optional straightened logs (if --straighten)
 
 Troubleshooting
-Segment Anything not found
+1) ModuleNotFoundError: No module named 'deadwoodai'
+You installed from the wrong folder.
 
-Install:
+Fix:
 
+cd C:\git\DeadwoodAI
+pip install -e .
+2) segment_anything missing
 pip install "git+https://github.com/facebookresearch/segment-anything.git"
-
-CUDA not detected
-
-Check:
-
+3) CUDA not detected
 python -c "import torch; print(torch.cuda.is_available())"
-
-
 If False:
 
-install NVIDIA drivers
+install/update NVIDIA drivers
 
-reinstall CUDA PyTorch wheels
+reinstall CUDA PyTorch wheels (cu121 example)
 
-or run with device: cpu
+4) PowerShell “CommandNotFound” errors
+Do not paste README headings or sentences into PowerShell.
+Only run the commands inside code blocks.
 
-PowerShell errors
+Citation / Acknowledgements
+Please cite as:
+Nadeem Fareed, Carlos Alberto Cilva, Susan Prichard.
 
-Do not copy prompts such as:
+BibTeX (template)
+@software{DeadwoodAI,
+  author  = {Fareed, Nadeem and Cilva, Carlos Alberto and Prichard, Susan},
+  title   = {DeadwoodAI: UAV deadwood segmentation and GIS pipeline using Segment Anything Model (SAM)},
+  year    = {2026},
+  url     = {https://github.com/nadeemfareed/DeadwoodAI}
+}
+Upstream acknowledgements
+Segment Anything Model (SAM) by Meta AI / facebookresearch
 
-(base) PS C:\>
+PyTorch
 
+Geo stack: rasterio, geopandas, shapely, pyproj
 
-Only execute commands.
-
-Citation & Acknowledgements
-
-DeadwoodAI builds upon:
-
-Segment Anything Model (Meta AI)
-
-PyTorch ecosystem
-
-rasterio, geopandas, shapely, pyproj
-
-Please cite SAM when publishing results.
-
-Planned Improvements
-
-Upcoming enhancements include:
-
-Unified CLI interfaces
-
-Automated batch processing
-
-Improved tiling & stitching
-
-Interactive visualization utilities
-
-Performance optimization
-
-Documentation and tutorial
+Repository structure
+DeadwoodAI/
+  configs/
+    sam_amg.yaml
+  environment/
+    deadwoodai.yml
+  deadwoodai/
+    sam/
+      run_amg_geotiff.py
+      utils_geo.py
+    post/
+      postprocess_pipeline.py
+      merge_logs_and_add_metrics.py
+      add_shape_metrics_and_merge.py
+      straighten_logs_centerline.py
+    cli.py
+  pyproject.toml
+  README.md
+  LICENSE
