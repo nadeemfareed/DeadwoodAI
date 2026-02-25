@@ -29,12 +29,22 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+# NAIP + STAC acquisition (Planetary Computer)
+acquire = [
+  "pystac-client",
+  "planetary-computer",
+  "rioxarray",
+  "xarray",
+  "dask",
+]
+
 # Web/app visualization extras (optional)
 app = [
   "plotly",
   "folium",
   "streamlit-folium",
   "pandas>=2.0,<3.0",
+  "packaging<26",
 ]
 
 # Dev tools (format, lint, tests)
@@ -45,8 +55,8 @@ dev = [
 ]
 
 [project.scripts]
-# This MUST point to cli.py (you already have deadwoodai/cli.py)
 deadwoodai = "deadwoodai.cli:main"
+deadwoodai-sam-batch = "deadwoodai.sam.run_sam_folder:main"
 
 [tool.setuptools.packages.find]
 where = ["."]

@@ -5,14 +5,16 @@
 DeadwoodAI - Postprocess pipeline (single entry point).
 
 Produces:
-  1) logs_only.shp                  (selected logs, no merge)
-  2) logs_merged.shp                (overlaps merged)
-  3) logs_merged_straightened.shp   (merged + straightened)
-  4) logs_centerlines.shp           (line layer with length_m)
+  1) logs_only.shp
+  2) logs_merged.shp
+  3) logs_merged_straightened.shp
+  4) logs_centerlines.shp
 
 Usage:
   python deadwoodai/post/postprocess_pipeline.py --in raw_metrics.shp --out_dir post_out --straighten
 """
+
+from __future__ import annotations
 
 import argparse
 from pathlib import Path
@@ -20,8 +22,10 @@ from pathlib import Path
 import numpy as np
 import geopandas as gpd
 from shapely.strtree import STRtree
-from shapely.geometry import Polygon, MultiPolygon, GeometryCollection
+from shapely.geometry import Polygon, MultiPolygon
 from shapely.ops import unary_union
+
+from deadwoodai.utils.progress import ProgressManager
 
 from clean_select_logs import (
     read_vector,
@@ -32,7 +36,6 @@ from clean_select_logs import (
     stage_b_remove_huge_blobs,
     select_logs_only,
 )
-
 from straighten_logs_centerline import (
     ensure_valid,
     straighten_logs,
@@ -44,12 +47,6 @@ from straighten_logs_centerline import (
 # Geometry helpers (robust)
 # -----------------------------
 def _polygonal_only(geom):
-    """
-    Return polygonal geometry only:
-      - Polygon/MultiPolygon kept
-      - GeometryCollection -> union polygon parts
-      - LineString/Point/etc -> None
-    """
     if geom is None:
         return None
     try:
@@ -59,7 +56,7 @@ def _polygonal_only(geom):
         return None
 
     gt = geom.geom_type
-    if gt == "Polygon" or gt == "MultiPolygon":
+    if gt in ("Polygon", "MultiPolygon"):
         return geom
 
     if gt == "GeometryCollection":
@@ -80,9 +77,6 @@ def _polygonal_only(geom):
 
 
 def _largest_poly(geom):
-    """
-    Return a single Polygon (largest by area) when possible.
-    """
     geom = _polygonal_only(geom)
     if geom is None:
         return None
@@ -96,9 +90,6 @@ def _largest_poly(geom):
 
 
 def _make_valid_largest_poly(geom):
-    """
-    Ensure valid + keep polygonal + keep largest polygon footprint.
-    """
     if geom is None:
         return None
     g = ensure_valid(geom)
@@ -112,8 +103,7 @@ def _keep_polygons(gdf: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
     out["geometry"] = out.geometry.map(_polygonal_only)
     out = out[out.geometry.notna() & ~out.geometry.is_empty].copy()
     out = out[out.geometry.geom_type.isin(["Polygon", "MultiPolygon"])].copy()
-    out = out.reset_index(drop=True)
-    return out
+    return out.reset_index(drop=True)
 
 
 def _keep_lines(gdf: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
@@ -122,29 +112,22 @@ def _keep_lines(gdf: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
     out = gdf.copy()
     out = out[out.geometry.notna() & ~out.geometry.is_empty].copy()
     out = out[out.geometry.geom_type.isin(["LineString", "MultiLineString"])].copy()
-    out = out.reset_index(drop=True)
-    return out
+    return out.reset_index(drop=True)
 
 
 # -----------------------------
 # Shapely 1.x / 2.x STRtree compatibility
 # -----------------------------
 def _query_indices(tree: STRtree, geoms: list, geom):
-    """
-    Returns candidate indices robustly across Shapely versions.
-
-    - Shapely 2: STRtree.query() returns integer indices (np.int64)
-    - Shapely 1.x: STRtree.query() returns geometries
-    """
     hits = tree.query(geom)
 
-    # Shapely 2: hits are indices
+    # Shapely 2: indices
     if isinstance(hits, (list, tuple, np.ndarray)) and len(hits) > 0:
         first = hits[0]
         if isinstance(first, (int, np.integer)):
             return [int(i) for i in hits]
 
-    # Shapely 1.x: hits are geometries -> map by object id
+    # Shapely 1.x: geometries
     id_to_idx = {id(g): i for i, g in enumerate(geoms)}
     out = []
     for h in hits:
@@ -157,23 +140,20 @@ def _query_indices(tree: STRtree, geoms: list, geom):
 def merge_overlaps_into_largest(
     gdf: gpd.GeoDataFrame,
     overlap_ratio: float = 0.70,
+    show_progress: bool = True,
 ) -> gpd.GeoDataFrame:
     """
     Merge polygons that overlap heavily by union-ing into the larger.
-    overlap_ratio refers to: area(intersection) / area(smaller)
-
-    Designed to collapse duplicate detections from tiling.
+    overlap_ratio = area(intersection) / area(smaller)
     """
     if gdf.empty:
         return gdf
 
     df = gdf.copy().reset_index(drop=True)
 
-    # force polygon-only, valid, largest footprint
     geoms = [_make_valid_largest_poly(g) for g in df.geometry]
     df["geometry"] = geoms
     df = _keep_polygons(df)
-
     if df.empty:
         return df
 
@@ -181,45 +161,46 @@ def merge_overlaps_into_largest(
     tree = STRtree(geoms)
 
     dropped = set()
-    new_geoms = geoms[:]  # mutable copy
+    new_geoms = geoms[:]
 
-    for i, gi0 in enumerate(geoms):
-        if i in dropped:
-            continue
-        gi = new_geoms[i]
-        if gi is None or gi.is_empty:
-            dropped.add(i)
-            continue
-
-        cand_idx = _query_indices(tree, geoms, gi)
-        for j in cand_idx:
-            if j == i or j in dropped:
+    items = list(enumerate(geoms))
+    with ProgressManager(enabled=show_progress) as pm:
+        for i, gi0 in pm.track(items, total=len(items), description="Merging overlaps"):
+            if i in dropped:
+                continue
+            gi = new_geoms[i]
+            if gi is None or gi.is_empty:
+                dropped.add(i)
                 continue
 
-            gj = new_geoms[j]
-            if gj is None or gj.is_empty:
-                continue
+            cand_idx = _query_indices(tree, geoms, gi)
+            for j in cand_idx:
+                if j == i or j in dropped:
+                    continue
 
-            inter = gi.intersection(gj)
-            if inter.is_empty:
-                continue
+                gj = new_geoms[j]
+                if gj is None or gj.is_empty:
+                    continue
 
-            a_small = min(float(gi.area), float(gj.area))
-            if a_small <= 0:
-                continue
+                inter = gi.intersection(gj)
+                if inter.is_empty:
+                    continue
 
-            ratio = float(inter.area) / a_small
-            if ratio >= overlap_ratio:
-                # merge into the larger footprint
-                if float(gi.area) >= float(gj.area):
+                a_small = min(float(gi.area), float(gj.area))
+                if a_small <= 0:
+                    continue
+
+                ratio = float(inter.area) / a_small
+                if ratio >= overlap_ratio:
                     merged = _make_valid_largest_poly(gi.union(gj))
-                    if merged is not None and (not merged.is_empty):
+                    if merged is None or merged.is_empty:
+                        continue
+
+                    if float(gi.area) >= float(gj.area):
                         new_geoms[i] = merged
                         gi = merged
                         dropped.add(j)
-                else:
-                    merged = _make_valid_largest_poly(gi.union(gj))
-                    if merged is not None and (not merged.is_empty):
+                    else:
                         new_geoms[j] = merged
                         dropped.add(i)
                         break
@@ -229,7 +210,6 @@ def merge_overlaps_into_largest(
     out["geometry"] = [new_geoms[k] for k in keep]
     out = _keep_polygons(out)
 
-    # recompute metrics + ids
     out = add_shape_metrics(out)
     out["log_id"] = range(1, len(out) + 1)
     return out
@@ -238,41 +218,47 @@ def merge_overlaps_into_largest(
 def run_pipeline(
     in_path: Path,
     out_dir: Path,
-    # cleaning stage
     rect_fill_min: float,
     box_max_elong: float,
     box_min_area: float,
     max_area: float,
     max_wid: float,
     max_len: float,
-    # log selection
     min_area: float,
     min_len: float,
     log_max_wid: float,
     min_lw: float,
     min_elong: float,
     max_compact: float,
-    # merging + straightening
     overlap_ratio: float,
     do_straighten: bool,
+    show_progress: bool = True,
 ) -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
 
+    with ProgressManager(enabled=show_progress) as _pm:
+        pass  # just to keep style consistent (bars are inside substeps)
+
+    print("Reading input:", in_path)
     gdf = read_vector(in_path)
     if gdf.empty:
         raise ValueError("Input has 0 features.")
 
-    # meters CRS
+    print("Ensuring projected meters CRS...")
     gdf = ensure_projected_meters(gdf)
+
+    print("Computing shape metrics...")
     gdfm = add_shape_metrics(gdf)
 
-    # STEP A + B cleaning
+    print("Stage A: remove tile boxes...")
     a = stage_a_remove_tile_boxes(
         gdfm,
         rect_fill_min=rect_fill_min,
         max_elong_for_box=box_max_elong,
         min_area_for_box=box_min_area,
     )
+
+    print("Stage B: remove huge blobs...")
     b = stage_b_remove_huge_blobs(
         a,
         max_area_m2=max_area,
@@ -280,11 +266,11 @@ def run_pipeline(
         max_mbg_len_m=max_len,
     )
 
-    # Save cleaned
     b = _keep_polygons(b)
     write_shp(b, out_dir / "raw_metrics_cleaned.shp")
+    print(f"✅ wrote raw_metrics_cleaned.shp (n={len(b)})")
 
-    # STEP-1 logs only
+    print("Step 1: select logs only...")
     logs_only = select_logs_only(
         b,
         min_area_m2=min_area,
@@ -296,56 +282,54 @@ def run_pipeline(
     )
     logs_only = _keep_polygons(logs_only)
     write_shp(logs_only, out_dir / "logs_only.shp")
+    print(f"✅ wrote logs_only.shp (n={len(logs_only)})")
 
-    # STEP-2 merge overlaps
-    merged = merge_overlaps_into_largest(logs_only, overlap_ratio=overlap_ratio)
+    print("Step 2: merge overlaps...")
+    merged = merge_overlaps_into_largest(logs_only, overlap_ratio=overlap_ratio, show_progress=show_progress)
     merged = _keep_polygons(merged)
     write_shp(merged, out_dir / "logs_merged.shp")
+    print(f"✅ wrote logs_merged.shp (n={len(merged)})")
 
-    # STEP-3 straighten merged
+    print("Step 3: straighten merged (optional)...")
     if do_straighten and len(merged) > 0:
         straight = straighten_logs(
             merged,
             min_area_m2=min_area,
             elong_min=max(min_elong, 8.0),
             compact_max=max_compact,
+            show_progress=show_progress,
         )
         straight = _keep_polygons(straight)
         write_shp(straight, out_dir / "logs_merged_straightened.shp")
+        print(f"✅ wrote logs_merged_straightened.shp (n={len(straight)})")
 
-        # STEP-4 centerlines
-        lines = polygons_to_centerlines(straight, id_field="log_id")
+        print("Step 4: centerlines...")
+        lines = polygons_to_centerlines(straight, id_field="log_id", show_progress=show_progress)
         lines = _keep_lines(lines)
         write_shp(lines, out_dir / "logs_centerlines.shp")
     else:
-        lines = polygons_to_centerlines(merged, id_field="log_id")
+        print("Skipping straightening. Building centerlines from merged...")
+        lines = polygons_to_centerlines(merged, id_field="log_id", show_progress=show_progress)
         lines = _keep_lines(lines)
         write_shp(lines, out_dir / "logs_centerlines.shp")
 
-    print("\n✅ DONE. Outputs in:", out_dir)
-    print("  1) logs_only.shp")
-    print("  2) logs_merged.shp")
-    print("  3) logs_merged_straightened.shp (if --straighten)")
-    print("  4) logs_centerlines.shp")
+    print("\n✅ DONE. Outputs written to:", out_dir)
 
 
 def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--in", dest="inp", required=True, help="Input polygons (raw_metrics.* or .gpkg)")
-    ap.add_argument("--out_dir", required=True, help="Output folder")
-    ap.add_argument("--straighten", action="store_true")
+    ap = argparse.ArgumentParser(description="DeadwoodAI postprocess pipeline (logs-only + merge + straighten + centerlines).")
+    ap.add_argument("--in", dest="inp", required=True, help="Input vector (raw SAM polygons), e.g. raw_metrics.shp")
+    ap.add_argument("--out_dir", required=True, help="Output directory")
 
-    # Stage A: tile boxes
+    # Cleaning stage
     ap.add_argument("--rect_fill_min", type=float, default=0.92)
-    ap.add_argument("--box_max_elong", type=float, default=3.0)
+    ap.add_argument("--box_max_elong", type=float, default=1.6)
     ap.add_argument("--box_min_area", type=float, default=10.0)
+    ap.add_argument("--max_area", type=float, default=500.0)
+    ap.add_argument("--max_wid", type=float, default=8.0)
+    ap.add_argument("--max_len", type=float, default=50.0)
 
-    # Stage B: huge blobs
-    ap.add_argument("--max_area", type=float, default=250.0)
-    ap.add_argument("--max_wid", type=float, default=6.0)
-    ap.add_argument("--max_len", type=float, default=80.0)
-
-    # Logs
+    # Logs selection
     ap.add_argument("--min_area", type=float, default=0.5)
     ap.add_argument("--min_len", type=float, default=1.0)
     ap.add_argument("--log_max_wid", type=float, default=2.5)
@@ -353,8 +337,10 @@ def main():
     ap.add_argument("--min_elong", type=float, default=6.0)
     ap.add_argument("--max_compact", type=float, default=0.30)
 
-    # Merge
+    # Merge + straighten
     ap.add_argument("--overlap_ratio", type=float, default=0.70)
+    ap.add_argument("--straighten", action="store_true", help="Straighten merged logs")
+    ap.add_argument("--no_progress", action="store_true", help="Disable progress bars")
 
     args = ap.parse_args()
 
@@ -375,6 +361,7 @@ def main():
         max_compact=args.max_compact,
         overlap_ratio=args.overlap_ratio,
         do_straighten=args.straighten,
+        show_progress=(not args.no_progress),
     )
 
 

@@ -4,20 +4,23 @@
 """
 DeadwoodAI - Straighten log polygons + derive centerlines.
 
-This module is used by postprocess_pipeline.py.
-
 Exports:
   - smooth_log_polygon(poly) -> Polygon | None
-  - polygons_to_centerlines(gdf_polys) -> GeoDataFrame (LineString)
+  - straighten_logs(gdf_m) -> GeoDataFrame (POLYGON)
+  - polygons_to_centerlines(gdf_polys) -> GeoDataFrame (LINESTRING)
 """
 
+from __future__ import annotations
+
 import math
-from typing import Optional, Tuple, List
+from typing import Optional, List
 
 import numpy as np
 import geopandas as gpd
 from shapely.geometry import Polygon, MultiPolygon, LineString
 from shapely.ops import unary_union
+
+from deadwoodai.utils.progress import ProgressManager
 
 
 # -------------------------
@@ -94,7 +97,7 @@ def compute_metrics(gdf: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
 
 
 # -------------------------
-# Straightening
+# Straightening helpers
 # -------------------------
 def _rdp(points: np.ndarray, eps: float) -> np.ndarray:
     """Ramer–Douglas–Peucker for polyline simplification."""
@@ -138,13 +141,9 @@ def _chaikin(points: np.ndarray, iters: int = 2) -> np.ndarray:
 
 
 def _centerline_from_mrr(poly: Polygon) -> Optional[LineString]:
-    """
-    Robust approximation: centerline = long axis of minimum rotated rectangle.
-    Works very well for log-like shapes and is stable/noisy-tolerant.
-    """
+    """Centerline ≈ long diagonal of minimum rotated rectangle."""
     mrr = poly.minimum_rotated_rectangle
     coords = list(mrr.exterior.coords)[:4]  # 4 corners
-    # choose the two farthest corners as long diagonal
     best = None
     best_d = -1.0
     for i in range(4):
@@ -165,18 +164,15 @@ def smooth_log_polygon(
 ) -> Optional[Polygon]:
     """
     Straighten a log polygon by:
-      - extracting stable centerline (M.R.R long axis)
-      - simplifying/smoothing the line
+      - extracting a stable centerline (MRR long axis)
+      - simplifying/smoothing that line
       - rebuilding polygon by buffering centerline with half-width
-
-    This is intentionally stable against noisy outlines.
     """
     poly = ensure_valid(poly)
     poly = _largest_poly(poly)
     if poly is None or poly.is_empty:
         return None
 
-    # approximate centerline
     cl = _centerline_from_mrr(poly)
     if cl is None or cl.length <= 0:
         return None
@@ -188,7 +184,6 @@ def smooth_log_polygon(
     if cl2.length <= 0:
         return None
 
-    # width estimate from MRR short edge
     mrr = poly.minimum_rotated_rectangle
     coords = list(mrr.exterior.coords)
     edges = []
@@ -205,7 +200,6 @@ def smooth_log_polygon(
     if rebuilt is None or rebuilt.is_empty:
         return None
 
-    # keep only intersection with original extent (prevents runaway buffer)
     rebuilt = rebuilt.intersection(poly.buffer(width * 0.25))
     rebuilt = ensure_valid(rebuilt)
     if rebuilt is None or rebuilt.is_empty:
@@ -222,6 +216,7 @@ def straighten_logs(
     min_area_m2: float = 0.5,
     elong_min: float = 8.0,
     compact_max: float = 0.30,
+    show_progress: bool = True,
 ) -> gpd.GeoDataFrame:
     """
     Apply smoothing ONLY to log-like shapes (gate by metrics).
@@ -234,25 +229,27 @@ def straighten_logs(
     gdf_m = gdf_m[gdf_m.geometry.notna() & ~gdf_m.geometry.is_empty].copy()
     gdf_m = compute_metrics(gdf_m).reset_index(drop=True)
 
-    out_geoms = []
-    for _, row in gdf_m.iterrows():
-        geom = ensure_valid(row.geometry)
-        poly = _largest_poly(geom)
-        if poly is None:
-            out_geoms.append(None)
-            continue
+    out_geoms: List[Optional[Polygon]] = []
 
-        area_m2 = float(row.get("area_m2", poly.area))
-        elong = float(row.get("elong", 0.0))
-        compact = float(row.get("compact", 1.0))
+    with ProgressManager(enabled=show_progress) as pm:
+        for _, row in pm.track(list(gdf_m.iterrows()), total=len(gdf_m), description="Straightening polygons"):
+            geom = ensure_valid(row.geometry)
+            poly = _largest_poly(geom)
+            if poly is None:
+                out_geoms.append(None)
+                continue
 
-        is_log = (area_m2 >= min_area_m2) and (elong >= elong_min) and (compact <= compact_max)
-        if not is_log:
-            out_geoms.append(poly)
-            continue
+            area_m2 = float(row.get("area_m2", poly.area))
+            elong = float(row.get("elong", 0.0))
+            compact = float(row.get("compact", 1.0))
 
-        sm = smooth_log_polygon(poly)
-        out_geoms.append(sm if sm is not None else poly)
+            is_log = (area_m2 >= min_area_m2) and (elong >= elong_min) and (compact <= compact_max)
+            if not is_log:
+                out_geoms.append(poly)
+                continue
+
+            sm = smooth_log_polygon(poly)
+            out_geoms.append(sm if sm is not None else poly)
 
     out = gdf_m.copy()
     out["geometry"] = out_geoms
@@ -264,35 +261,29 @@ def straighten_logs(
     return out
 
 
-# -------------------------
-# Centerlines output
-# -------------------------
 def polygons_to_centerlines(
     gdf_polys: gpd.GeoDataFrame,
     id_field: str = "log_id",
+    show_progress: bool = True,
 ) -> gpd.GeoDataFrame:
     """
     Produce a LineString centerline per polygon + length_m field.
     """
     rows = []
-    for i, row in gdf_polys.iterrows():
-        geom = ensure_valid(row.geometry)
-        poly = _largest_poly(geom)
-        if poly is None or poly.is_empty:
-            continue
+    items = list(gdf_polys.iterrows())
 
-        cl = _centerline_from_mrr(poly)
-        if cl is None or cl.length <= 0:
-            continue
+    with ProgressManager(enabled=show_progress) as pm:
+        for i, row in pm.track(items, total=len(items), description="Building centerlines"):
+            geom = ensure_valid(row.geometry)
+            poly = _largest_poly(geom)
+            if poly is None or poly.is_empty:
+                continue
 
-        rid = row.get(id_field, i + 1)
-        rows.append(
-            {
-                id_field: rid,
-                "length_m": float(cl.length),
-                "geometry": cl,
-            }
-        )
+            cl = _centerline_from_mrr(poly)
+            if cl is None or cl.length <= 0:
+                continue
 
-    out = gpd.GeoDataFrame(rows, geometry="geometry", crs=gdf_polys.crs)
-    return out
+            rid = row.get(id_field, i + 1)
+            rows.append({id_field: rid, "length_m": float(cl.length), "geometry": cl})
+
+    return gpd.GeoDataFrame(rows, geometry="geometry", crs=gdf_polys.crs)
