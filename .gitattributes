@@ -1,0 +1,13 @@
+# Ensure consistent line endings
+* text=auto
+
+# Force LF for code
+*.py text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.toml text eol=lf
+*.md text eol=lf
+
+# Prevent UTF-16 nonsense (important)
+*.yml working-tree-encoding=UTF-8
+*.yaml working-tree-encoding=UTF-8

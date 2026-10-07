@@ -1,0 +1,10 @@
+cff-version: 1.2.0
+message: "If you use DeadwoodAI, please cite this software and the associated publication when available."
+title: "DeadwoodAI"
+type: software
+authors:
+  - family-names: Fareed
+    given-names: Nadeem
+version: 0.1.2
+license: AGPL-3.0-only
+repository-code: "https://github.com/nadeemfareed/DeadwoodAI"

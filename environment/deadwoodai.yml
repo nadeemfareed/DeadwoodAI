@@ -1,0 +1,39 @@
+name: deadwoodai
+channels:
+  - pytorch
+  - nvidia
+  - conda-forge
+
+dependencies:
+  - python=3.10
+  - pip
+  - numpy=1.26.4
+  - scipy
+  - pandas
+  - tqdm
+  - matplotlib
+  - pyyaml
+  - shapely
+  - geopandas
+  - rasterio
+  - pyproj
+  - fiona
+  - gdal
+  - rtree
+  - rich
+  - reportlab
+  - xarray
+  - dask
+  - rioxarray
+  - pystac-client
+
+  # GPU-capable PyTorch stack
+  - pytorch=2.3.1
+  - torchvision=0.18.1
+  - torchaudio=2.3.1
+  - pytorch-cuda=12.1
+
+  - pip:
+      - opencv-python-headless>=4.10,<4.11
+      - planetary-computer
+      - git+https://github.com/facebookresearch/segment-anything.git@dca509fe793f601edb92606367a655c15ac00fdf

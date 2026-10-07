@@ -1,0 +1,104 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+*.egg-info/
+build/
+dist/
+
+# Environments
+.env
+.venv
+env/
+venv/
+pip-wheel-metadata/
+
+# Data outputs (CRITICAL)
+acquire/
+*.tif
+*.tiff
+*.vrt
+*.aux.xml
+*.ovr
+*.gpkg
+*.geojson
+*.shp
+*.dbf
+*.shx
+*.prj
+*.cpg
+
+# SAM outputs
+*_sam_segments.gpkg
+*_sam_segments.*
+
+# Raster intermediates
+*_clip.tif
+*_enh.tif
+
+# Models
+*.pth
+*.pt
+*.ckpt
+
+# Pipeline state
+manifest.json
+*.state
+
+# Logs
+*.log
+*.tmp
+*.cache
+
+# Jupyter
+.ipynb_checkpoints/
+
+# IDE
+.vscode/
+.idea/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Archives
+*.zip
+*.tar
+*.gz
+# Test / coverage / tooling
+.pytest_cache/
+.coverage
+coverage.xml
+htmlcov/
+.ruff_cache/
+.mypy_cache/
+
+# Local release artifacts
+*.whl
+*.egg
+
+# Release-hardening / local audit artifacts
+.release_patch_backup/
+PUBLICATION_PATCH_INPUT.txt
+DEADWOODAI_RELEASE_PREFLIGHT.txt
+DEADWOODAI_TIMESERIES_IMPLEMENTATION_AUDIT.txt
+*.pre_*
+*.bak
+*.orig
+*.rej
+
+# Python/build/test artifacts
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+build/
+dist/
+*.egg-info/
+
+# Large local model/data artifacts
+*.pth
+*.pt
+*.ckpt

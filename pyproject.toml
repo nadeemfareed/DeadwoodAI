@@ -1,0 +1,118 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "deadwoodai"
+version = "0.1.2"
+description = "Deadwood segmentation and log extraction pipeline using SAM + geospatial postprocessing."
+readme = "README.md"
+requires-python = ">=3.10,<3.13"
+license = "AGPL-3.0-only"
+authors = [
+  { name = "Nadeem Fareed" },
+]
+keywords = ["deadwood", "coarse woody debris", "remote sensing", "SAM", "geospatial", "forest ecology"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Intended Audience :: Science/Research",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Topic :: Scientific/Engineering :: GIS",
+]
+
+dependencies = [
+  "tqdm",
+  "pyyaml",
+  "numpy>=1.26,<2",
+  "pandas>=2.0,<3.0",
+  "scipy",
+  "opencv-python-headless>=4.10,<4.11",
+  "matplotlib",
+  "rich",
+  # Geospatial stack
+  "rasterio",
+  "shapely",
+  "geopandas",
+  "fiona",
+  "pyproj",
+  "rtree",
+
+]
+
+[project.optional-dependencies]
+# NAIP/STAC acquisition is optional for users who already have local imagery.
+naip = [
+  "pystac-client",
+  "planetary-computer",
+  "dask",
+]
+
+# Optional PDF CWD report. Core CSV/figure analysis does not require ReportLab.
+report = [
+  "reportlab",
+]
+
+# SAM itself is intentionally not declared as a package dependency because the
+# upstream project documents installation directly from its Git repository and
+# PyTorch/CUDA selection is platform-specific. See README.md.
+
+# Web/app visualization extras
+app = [
+  "streamlit",
+  "pydeck",
+  "plotly",
+  "folium",
+  "streamlit-folium",
+  "packaging<26",
+]
+
+# Developer tools
+dev = [
+  "pytest",
+  "ruff",
+  "black",
+]
+
+# Convenience bundle
+all = [
+  "pystac-client",
+  "planetary-computer",
+  "dask",
+  "reportlab",
+  "streamlit",
+  "pydeck",
+  "plotly",
+  "folium",
+  "streamlit-folium",
+  "packaging<26",
+  "pytest",
+  "ruff",
+  "black",
+]
+
+[project.urls]
+Homepage = "https://github.com/nadeemfareed/DeadwoodAI"
+Repository = "https://github.com/nadeemfareed/DeadwoodAI"
+Issues = "https://github.com/nadeemfareed/DeadwoodAI/issues"
+
+[project.scripts]
+deadwoodai = "deadwoodai.cli:main"
+deadwoodai-sam-batch = "deadwoodai.sam.run_sam_folder:main"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["deadwoodai*"]
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+
+[tool.ruff]
+target-version = "py310"
+line-length = 100
+
+[tool.black]
+target-version = ["py310"]
+line-length = 100
