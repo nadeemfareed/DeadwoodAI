@@ -1,5 +1,14 @@
 # DeadwoodAI
 
+![Illustrated UAV forest imagery with deadwood candidate and refined vector overlays](docs/images/deadwoodai_github_banner.png)
+
+[![CI](https://github.com/nadeemfareed/DeadwoodAI/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/nadeemfareed/DeadwoodAI/actions/workflows/ci.yml)
+[![Python 3.10–3.12](https://img.shields.io/badge/Python-3.10--3.12-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+[![GPL-3.0-only](https://img.shields.io/badge/License-GPL--3.0--only-2E6B57?logo=gnu&logoColor=white)](LICENSE)
+[![GitHub stars](https://img.shields.io/github/stars/nadeemfareed/DeadwoodAI?style=flat)](https://github.com/nadeemfareed/DeadwoodAI/stargazers)
+
+*The banner is illustrative; real study imagery and processing examples appear below.*
+
 DeadwoodAI maps **downed deadwood** (coarse woody debris, such as fallen logs and branches) from georeferenced aerial imagery using tiled Segment Anything (SAM), a compact U-Net pixel classifier, and GIS geometry processing. It does not target standing dead trees (snags).
 
 The public repository contains the software and example figures. It does **not** include the study orthomosaics, SAM-derived label layers, prepared training rasters, trained CNN checkpoints, or full-resolution processing outputs. Supply those data locally to reproduce the study runs.
