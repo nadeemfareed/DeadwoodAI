@@ -1,8 +1,6 @@
 # DeadwoodAI
 
-DeadwoodAI maps downed wood from georeferenced aerial imagery using tiled Segment Anything (SAM), a compact U-Net pixel classifier, and GIS geometry processing.
-
-![DeadwoodAI processing workflow](docs/images/deadwoodai_workflow.png)
+DeadwoodAI maps **downed deadwood** (coarse woody debris, such as fallen logs and branches) from georeferenced aerial imagery using tiled Segment Anything (SAM), a compact U-Net pixel classifier, and GIS geometry processing. It does not target standing dead trees (snags).
 
 The public repository contains the software and example figures. It does **not** include the study orthomosaics, SAM-derived label layers, prepared training rasters, trained CNN checkpoints, or full-resolution processing outputs. Supply those data locally to reproduce the study runs.
 
