@@ -5,9 +5,8 @@
 [![CI](https://github.com/nadeemfareed/DeadwoodAI/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/nadeemfareed/DeadwoodAI/actions/workflows/ci.yml)
 [![Python 3.10–3.12](https://img.shields.io/badge/Python-3.10--3.12-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![GPL-3.0-only](https://img.shields.io/badge/License-GPL--3.0--only-2E6B57?logo=gnu&logoColor=white)](LICENSE)
-[![GitHub stars](https://img.shields.io/github/stars/nadeemfareed/DeadwoodAI?style=flat)](https://github.com/nadeemfareed/DeadwoodAI/stargazers)
 
-*The banner is illustrative; real study imagery and processing examples appear below.*
+*Illustrative banner; figures below use study imagery.*
 
 DeadwoodAI maps **downed deadwood** (coarse woody debris, such as fallen logs and branches) from georeferenced aerial imagery using tiled Segment Anything (SAM), a compact U-Net pixel classifier, and GIS geometry processing. It does not target standing dead trees (snags).
 
@@ -115,7 +114,7 @@ The model has a U-Net encoder-decoder with skip connections, GroupNorm and ReLU 
 
 Use **cpu** instead of **cuda** in the commands when a CUDA-capable NVIDIA GPU is unavailable; the SAM ViT-H stage will be substantially slower on CPU.
 
-**Reproduction limit:** the CNN training code requires an independently reviewed validation partition. This is necessary to report validation metrics responsibly, but it is not the same as reproducing a same-case pseudo-label-only training run. The study inputs, prepared labels, and trained weights are not included here.
+**Validation:** use independently reviewed labels for accuracy assessment. SAM-derived pseudo-labels support training, not independent validation; study labels and trained weights are not distributed here.
 
 ### 5. Vectorize CNN predictions and refine GIS products
 
