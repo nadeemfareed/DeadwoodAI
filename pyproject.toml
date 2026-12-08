@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "deadwoodai"
-version = "0.1.2"
-description = "Deadwood segmentation and log extraction pipeline using SAM + geospatial postprocessing."
+version = "0.2.0"
+description = "Geospatial deadwood mapping with SAM, supervised CNN segmentation, and GIS post-processing."
 readme = "README.md"
 requires-python = ">=3.10,<3.13"
 license = "AGPL-3.0-only"
@@ -31,6 +31,7 @@ dependencies = [
   "scipy",
   "opencv-python-headless>=4.10,<4.11",
   "matplotlib",
+  "Pillow>=9",
   "rich",
   # Geospatial stack
   "rasterio",
@@ -43,6 +44,12 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+# Optional U-Net training. Choose the PyTorch CPU/CUDA build for your platform.
+cnn = ["torch>=2.2,<3"]
+
+# Optional SwinIR architecture loading for learned 2× RGB restoration.
+super-resolution = ["timm==0.4.12"]
+
 # NAIP/STAC acquisition is optional for users who already have local imagery.
 naip = [
   "pystac-client",
@@ -78,6 +85,8 @@ dev = [
 
 # Convenience bundle
 all = [
+  "torch>=2.2,<3",
+  "timm==0.4.12",
   "pystac-client",
   "planetary-computer",
   "dask",

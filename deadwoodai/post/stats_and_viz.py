@@ -335,7 +335,7 @@ def run_stats(out_dir: Path, report_dir: Path | None = None, bins: int = 40, com
     if len(freq_all) > 0:
         pd.concat(freq_all, ignore_index=True).to_csv(report_dir / "freq_tables_all_metrics.csv", index=False)
 
-    print("\n✅ Reports written to:", report_dir)
+    print("\nReports written to:", report_dir)
     print("  - summary_stats.csv")
     print("  - freq_tables_all_metrics.csv")
     print("  - hist_*.png (+ compare_*.png if --compare)")

@@ -343,6 +343,25 @@ def _unsharp_mask_uint8(
     )
 
 
+def _enhance_linear_contrast(img: np.ndarray, strength: float) -> np.ndarray:
+    """Boost existing bright and dark ridges using the luminance Hessian."""
+    lum = cv2.cvtColor(img, cv2.COLOR_RGB2GRAY).astype(np.float32)
+    response = np.zeros_like(lum)
+    for sigma in (1.0, 2.0, 3.0):
+        smooth = cv2.GaussianBlur(lum, (0, 0), sigma)
+        xx = cv2.Sobel(smooth, cv2.CV_32F, 2, 0, scale=0.25)
+        yy = cv2.Sobel(smooth, cv2.CV_32F, 0, 2, scale=0.25)
+        xy = cv2.Sobel(smooth, cv2.CV_32F, 1, 1, scale=0.25)
+        mean = (xx + yy) * 0.5
+        radius = np.hypot((xx - yy) * 0.5, xy)
+        # Similar curvature in both directions indicates a blob.
+        line = -np.sign(mean) * 2 * np.minimum(np.abs(mean), radius) * sigma**2
+        stronger = np.abs(line) > np.abs(response)
+        response[stronger] = line[stronger]
+    offset = np.clip(response * strength, -18, 18)
+    return np.rint(np.clip(img.astype(np.float32) + offset[..., None], 0, 255)).astype(np.uint8)
+
+
 def preprocess_rgb_uint8(
     img_uint8: np.ndarray,
     preprocess_cfg: Optional[Dict[str, Any]],
@@ -362,6 +381,32 @@ def preprocess_rgb_uint8(
         or not preprocess_cfg.get("enable", False)
     ):
         return img_uint8
+
+    if preprocess_cfg.get("mode") == "linear-contrast":
+        strength = float(preprocess_cfg.get("strength", 0.75))
+        if not 0 <= strength <= 1:
+            raise ValueError("Linear contrast strength must be between 0 and 1")
+        return _enhance_linear_contrast(img_uint8, strength)
+
+    if preprocess_cfg.get("mode") == "illumination-clahe":
+        # Experimental P3: illumination correction, CLAHE and 35% blend.
+        # This branch deliberately bypasses the legacy gamma/CLAHE chain.
+        sigma = float(preprocess_cfg.get("illumination_sigma", 75.0))
+        amount = float(preprocess_cfg.get("illumination_amount", 0.50))
+        strength = float(preprocess_cfg.get("strength", 0.35))
+        clip = float(preprocess_cfg.get("clahe_clip", 1.5))
+        grid = int(preprocess_cfg.get("clahe_grid", 8))
+        if sigma <= 0 or not 0 <= amount <= 1 or not 0 <= strength <= 1 or clip <= 0 or grid < 1:
+            raise ValueError("Invalid illumination-clahe parameters")
+        lab = cv2.cvtColor(img_uint8, cv2.COLOR_RGB2LAB)
+        lum, aa, bb = cv2.split(lab)
+        bg = cv2.GaussianBlur(lum, (0, 0), sigmaX=sigma, sigmaY=sigma).astype(np.float32)
+        corrected = np.clip(lum.astype(np.float32) - amount * (bg - float(bg.mean())), 0, 255).astype(np.uint8)
+        illum = cv2.cvtColor(cv2.merge((corrected, aa, bb)), cv2.COLOR_LAB2RGB)
+        lab2 = cv2.cvtColor(illum, cv2.COLOR_RGB2LAB)
+        ll, a2, b2 = cv2.split(lab2)
+        enhanced = cv2.cvtColor(cv2.merge((cv2.createCLAHE(clipLimit=clip, tileGridSize=(grid, grid)).apply(ll), a2, b2)), cv2.COLOR_LAB2RGB)
+        return cv2.addWeighted(img_uint8, 1.0-strength, enhanced, strength, 0)
 
     out = img_uint8
 

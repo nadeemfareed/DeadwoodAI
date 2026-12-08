@@ -60,7 +60,7 @@ def _write_zero_analysis(out_dir: Path) -> None:
     )
 
 
-def predict(input_tif: Path, out_dir: Path, device: str = "auto", points_per_batch: int | None = None, run_analysis: bool = True) -> dict:
+def predict(input_tif: Path, out_dir: Path, device: str = "auto", points_per_batch: int | None = None, run_analysis: bool = True, preprocess_mode: str = "baseline", *, swinir_weights: Path | None = None, swinir_architecture: Path | None = None) -> dict:
     """Run local imagery through SAM, log extraction, and publication analysis."""
     from deadwoodai.sam.run_amg_geotiff import run_from_config
     from deadwoodai.post.postprocess_pipeline import run_pipeline
@@ -75,7 +75,26 @@ def predict(input_tif: Path, out_dir: Path, device: str = "auto", points_per_bat
     sam_dir.mkdir(exist_ok=True)
     post_dir.mkdir(exist_ok=True)
 
+    if preprocess_mode not in ("baseline", "illumination-clahe", "linear-contrast"):
+        raise ValueError("Unknown preprocessing mode")
+    if (swinir_weights is None) != (swinir_architecture is None):
+        raise ValueError("SwinIR requires both weights and architecture")
+    sam_input = input_tif
+    restoration = None
+    if swinir_weights is not None:
+        from deadwoodai.pre.super_resolution import restore_rgb
+        sam_input = out_dir / "preprocessing" / "swinir_x2.tif"
+        if sam_input.resolve() == input_tif:
+            raise ValueError("Use a different output folder for super-resolution")
+        sam_input.parent.mkdir(exist_ok=True)
+        restoration = restore_rgb(input_tif, sam_input, swinir_weights, swinir_architecture, device)
     sam_cfg = get_sam_profile()
+    if preprocess_mode == "linear-contrast":
+        sam_cfg["preprocess"] = {"enable": True, "mode": "linear-contrast", "strength": 0.75}
+    if preprocess_mode == "illumination-clahe":
+        sam_cfg["preprocess"] = {"enable": True, "mode": "illumination-clahe",
+                                  "illumination_sigma": 75.0, "illumination_amount": 0.50,
+                                  "strength": 0.35, "clahe_clip": 1.5, "clahe_grid": 8}
 
     # points_per_batch in the versioned SAM profile is the reference/
     # benchmark value, not an instruction to bypass runtime hardware policy.
@@ -83,7 +102,7 @@ def predict(input_tif: Path, out_dir: Path, device: str = "auto", points_per_bat
     sam_cfg.pop("points_per_batch", None)
 
     sam_cfg.update({
-        "input_tif": str(input_tif),
+        "input_tif": str(sam_input),
         "sam_checkpoint": "AUTO",
         "device": device,
         "out_gpkg": str(sam_dir / "sam_candidates.gpkg"),
@@ -138,10 +157,13 @@ def predict(input_tif: Path, out_dir: Path, device: str = "auto", points_per_bat
         "sam_output": str(sam_out),
         "post_output_dir": str(post_dir),
         "analysis_enabled": bool(run_analysis),
+        "preprocessing_mode": preprocess_mode,
         "status": status,
         "sam_candidates": int(sam_candidates),
         "zero_detections": bool(sam_candidates == 0),
     }
+    if restoration is not None:
+        manifest["super_resolution"] = restoration
     manifest_path = out_dir / "processing_manifest.json"
     manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     return manifest

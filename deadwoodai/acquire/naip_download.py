@@ -14,9 +14,7 @@ from typing import Dict, Iterable, List, Optional, Tuple, Union
 
 import geopandas as gpd
 import numpy as np
-import planetary_computer
 import rasterio
-from pystac_client import Client
 from rasterio.io import MemoryFile
 from rasterio.merge import merge as rio_merge
 from rasterio.mask import mask as rio_mask
@@ -34,6 +32,19 @@ except Exception:
 
 NAIP_STAC_URL = "https://planetarycomputer.microsoft.com/api/stac/v1"
 NAIP_COLLECTION = "naip"
+
+
+def _naip_stac_dependencies():
+    """Load the optional remote-acquisition dependencies on demand."""
+    try:
+        import planetary_computer
+        from pystac_client import Client
+    except ImportError as exc:
+        raise ImportError(
+            "NAIP acquisition requires the optional STAC dependencies; "
+            "install them with `pip install 'deadwoodai[naip]'`."
+        ) from exc
+    return Client, planetary_computer
 
 
 # -------------------------
@@ -584,6 +595,7 @@ def discover_naip_acquisitions(
     max_items: int = 500,
 ) -> List[dict]:
     """Discover and group NAIP source tiles into temporal acquisitions."""
+    Client, planetary_computer = _naip_stac_dependencies()
     aoi = aoi_gs_4326.iloc[0]
     stac = Client.open(NAIP_STAC_URL)
     dt = f"{year_min}-01-01/{year_max}-12-31"
@@ -611,6 +623,7 @@ def list_naip_availability(
     year_max: int,
     max_items: int = 500,
 ) -> Dict[Tuple[Optional[int], Optional[float]], int]:
+    Client, planetary_computer = _naip_stac_dependencies()
     aoi = aoi_gs_4326.iloc[0]
     stac = Client.open(NAIP_STAC_URL)
     dt = f"{year_min}-01-01/{year_max}-12-31"
@@ -894,6 +907,7 @@ def download_naip_to_acquire(
     # -------------------------
     # STAC search
     # -------------------------
+    Client, planetary_computer = _naip_stac_dependencies()
     log_stage("ACQUIRING (STAC SEARCH + SELECTION)")
     stac = Client.open(NAIP_STAC_URL)
     dt = f"{year_min}-01-01/{year_max}-12-31"

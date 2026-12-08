@@ -1,20 +1,27 @@
-# Python
+# Python, package, and test artifacts
 __pycache__/
-*.pyc
-*.pyo
+*.py[cod]
 *.pyd
 *.egg-info/
 build/
 dist/
+.pytest_cache/
+.coverage
+coverage.xml
+htmlcov/
+.ruff_cache/
+.mypy_cache/
 
-# Environments
+# Virtual environments and local configuration
 .env
-.venv
+.venv/
 env/
 venv/
 pip-wheel-metadata/
+.vscode/
+.idea/
 
-# Data outputs (CRITICAL)
+# Local imagery, GIS outputs, and intermediates
 acquire/
 *.tif
 *.tiff
@@ -28,77 +35,26 @@ acquire/
 *.shx
 *.prj
 *.cpg
-
-# SAM outputs
-*_sam_segments.gpkg
 *_sam_segments.*
-
-# Raster intermediates
 *_clip.tif
 *_enh.tif
 
-# Models
+# Model checkpoints and pipeline runtime files
 *.pth
 *.pt
 *.ckpt
-
-# Pipeline state
 manifest.json
 *.state
 
-# Logs
+# Logs, caches, and archives
 *.log
 *.tmp
 *.cache
-
-# Jupyter
-.ipynb_checkpoints/
-
-# IDE
-.vscode/
-.idea/
-
-# OS
-.DS_Store
-Thumbs.db
-
-# Archives
 *.zip
 *.tar
 *.gz
-# Test / coverage / tooling
-.pytest_cache/
-.coverage
-coverage.xml
-htmlcov/
-.ruff_cache/
-.mypy_cache/
+.ipynb_checkpoints/
 
-# Local release artifacts
-*.whl
-*.egg
-
-# Release-hardening / local audit artifacts
-.release_patch_backup/
-PUBLICATION_PATCH_INPUT.txt
-DEADWOODAI_RELEASE_PREFLIGHT.txt
-DEADWOODAI_TIMESERIES_IMPLEMENTATION_AUDIT.txt
-*.pre_*
-*.bak
-*.orig
-*.rej
-
-# Python/build/test artifacts
-__pycache__/
-*.py[cod]
-.pytest_cache/
-.ruff_cache/
-.mypy_cache/
-build/
-dist/
-*.egg-info/
-
-# Large local model/data artifacts
-*.pth
-*.pt
-*.ckpt
+# Operating-system files
+.DS_Store
+Thumbs.db

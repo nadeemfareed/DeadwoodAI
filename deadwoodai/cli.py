@@ -18,6 +18,8 @@ def build_parser() -> argparse.ArgumentParser:
         description="DeadwoodAI: geospatial deadwood segmentation, log extraction, and analysis"
     )
     sub = p.add_subparsers(dest="cmd", required=True)
+    from deadwoodai.assessment.cli import add_parser as add_assessment_parser
+    add_assessment_parser(sub)
 
     # -------------------------------------------------
     # info
@@ -29,6 +31,63 @@ def build_parser() -> argparse.ArgumentParser:
     # doctor
     # -------------------------------------------------
     sub.add_parser("doctor", help="Check DeadwoodAI runtime, geospatial stack, SAM checkpoint, and GPU")
+
+    cnn = sub.add_parser("cnn", help="Prepare sparse labels, train U-Net, or predict wood probability")
+    cnn_sub = cnn.add_subparsers(dest="cnn_cmd", required=True)
+    cnn_prepare = cnn_sub.add_parser("prepare", help="Build contracted wood labels and reviewed background")
+    cnn_prepare.add_argument("--manifest", required=True, type=Path)
+    cnn_prepare.add_argument("--output", required=True, type=Path)
+    cnn_prepare.add_argument("--inset-m", type=float, default=0.03)
+    cnn_prepare.add_argument("--boundary-ring-m", type=float, default=0.0,
+                             help="Opt-in provisional background band outside training SAM polygons, in metres")
+    cnn_prepare.add_argument("--boundary-guard-m", type=float, default=0.0,
+                             help="Unknown gap between training polygons and the exterior background band")
+    cnn_train = cnn_sub.add_parser("train", help="Train a compact U-Net with masked noise-tolerant loss")
+    cnn_train.add_argument("--dataset", required=True, type=Path)
+    cnn_train.add_argument("--output", required=True, type=Path)
+    cnn_train.add_argument("--epochs", type=int, default=20)
+    cnn_train.add_argument("--tile-size", type=int, default=256)
+    cnn_train.add_argument("--batch-size", type=int, default=4)
+    cnn_train.add_argument("--base-channels", type=int, default=16)
+    cnn_train.add_argument("--learning-rate", type=float, default=0.001)
+    cnn_train.add_argument("--loss-q", type=float, default=0.7, help="GCE noise tolerance; zero uses cross entropy")
+    cnn_train.add_argument("--pseudo-weight", type=float, default=0.5)
+    cnn_train.add_argument("--device", choices=["cpu", "cuda"], default="cpu")
+    cnn_train.add_argument("--seed", type=int, default=0)
+    cnn_train.add_argument("--resume", type=Path)
+    cnn_predict = cnn_sub.add_parser("predict", help="Write a georeferenced wood-probability GeoTIFF")
+    cnn_predict.add_argument("--input", required=True, type=Path)
+    cnn_predict.add_argument("--checkpoint", required=True, type=Path)
+    cnn_predict.add_argument("--output", required=True, type=Path)
+    cnn_predict.add_argument("--device", choices=["cpu", "cuda"], default="cpu")
+    cnn_predict.add_argument("--tile-size", type=int, default=256)
+    cnn_predict.add_argument("--halo", type=int, default=32)
+    cnn_quantify = cnn_sub.add_parser("quantify", help="Keep wood polygons unsplit; measure stem profiles and 10/30 m area-volume grids")
+    cnn_quantify.add_argument("--polygons", required=True, type=Path)
+    cnn_quantify.add_argument("--reference-raster", required=True, type=Path)
+    cnn_quantify.add_argument("--output", required=True, type=Path)
+    cnn_quantify.add_argument("--stem-axes", type=Path, help="Optional reviewed axes with unique stem_id and one-based source_id")
+    cnn_quantify.add_argument("--coverage-reference", type=Path, help="Raster whose NoData mask defines observed coverage")
+    cnn_quantify.add_argument("--grid-reference", type=Path, help="30 m Landsat/HLS raster defining exact grid alignment")
+    cnn_quantify.add_argument("--profile-spacing-m", type=float, default=.2)
+    cnn_quantify.add_argument("--min-length-m", type=float, default=1.)
+    cnn_quantify.add_argument("--diameter-scale", type=float, default=1., help="Optional reference-calibrated multiplier of measured diameters")
+    cnn_quantify.add_argument("--split-junctions", action="store_true", help="Export a separate optional split set; primary polygons stay intact")
+    cnn_sam = cnn_sub.add_parser("refine-sam", help="Use CNN candidate boxes to prompt native SAM boundaries")
+    cnn_sam.add_argument("--input", required=True, type=Path)
+    cnn_sam.add_argument("--probability", required=True, type=Path)
+    cnn_sam.add_argument("--sam-checkpoint", required=True, type=Path)
+    cnn_sam.add_argument("--output", required=True, type=Path)
+    cnn_sam.add_argument("--device", choices=["cpu", "cuda"], default="cpu")
+    cnn_sam.add_argument("--model-type", choices=["vit_h", "vit_l", "vit_b"], default="vit_h")
+    cnn_sam.add_argument("--threshold", type=float, default=.5)
+    cnn_sam.add_argument("--min-area-m2", type=float, default=.1)
+    cnn_sam.add_argument("--min-length-m", type=float, default=1.)
+    cnn_sam.add_argument("--tile-size", type=int, default=1024)
+    cnn_sam.add_argument("--overlap", type=int, default=256)
+    cnn_sam.add_argument("--box-margin", type=int, default=4)
+    cnn_sam.add_argument("--batch-size", type=int, default=4)
+    cnn_sam.add_argument("--resume", action="store_true")
 
     # -------------------------------------------------
     # model
@@ -109,6 +168,10 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     pred.add_argument("--no_analysis", action="store_true", help="Skip statistics, distributions, and CWD indicators")
+    pred.add_argument("--swinir-weights", type=Path, help="Local lightweight SwinIR-S 2× checkpoint")
+    pred.add_argument("--swinir-architecture", type=Path, help="Trusted local upstream network_swinir.py")
+    pred.add_argument("--preprocess-mode", choices=["baseline", "illumination-clahe", "linear-contrast"], default="baseline",
+                      help="Opt-in experimental P3 illumination/CLAHE instead of baseline preprocessing")
 
     # -------------------------------------------------
     # timeseries
@@ -328,6 +391,14 @@ def build_parser() -> argparse.ArgumentParser:
     post.add_argument("--overlap_ratio", type=float, default=post_defaults["overlap_ratio"])
     post.add_argument("--straighten", action="store_true")
     post.add_argument("--no_progress", action="store_true")
+    post.add_argument("--split-junctions", action="store_true", help="Split medial junctions and sharp bends before shape filtering")
+    post.add_argument("--reference-raster", type=Path, help="Native raster grid for junction splitting")
+    post.add_argument("--continuation-angle", type=float, default=25.)
+    post.add_argument("--bend-angle", type=float, default=35.)
+    post.add_argument("--min-arm-widths", type=float, default=1.5,
+                      help="Minimum departing-arm length in local widths; suppresses frayed-edge splits")
+    post.add_argument("--junction-lookahead-m", type=float, default=.5)
+    post.add_argument("--min-spur-m", type=float, default=.2)
 
     # -------------------------------------------------
     # workflow
@@ -488,6 +559,46 @@ def _run_sam_from_args(args) -> str:
 def main() -> int:
     p = build_parser()
     args = p.parse_args()
+    if args.cmd == "assess":
+        from deadwoodai.assessment.cli import run as run_assessment
+        return run_assessment(args)
+
+    if args.cmd == "cnn":
+        if args.cnn_cmd == "prepare":
+            from deadwoodai.learning.labels import prepare_labels
+
+            print(prepare_labels(args.manifest, args.output, inset_m=args.inset_m,
+                                 boundary_ring_m=args.boundary_ring_m,
+                                 boundary_guard_m=args.boundary_guard_m))
+        elif args.cnn_cmd == "train":
+            from deadwoodai.learning.run import train
+
+            print(train(args.dataset, args.output, epochs=args.epochs, tile_size=args.tile_size,
+                        batch_size=args.batch_size, base_channels=args.base_channels,
+                        learning_rate=args.learning_rate, q=args.loss_q,
+                        pseudo_weight=args.pseudo_weight, device=args.device,
+                        seed=args.seed, resume=args.resume))
+        elif args.cnn_cmd == "predict":
+            from deadwoodai.learning.run import predict as cnn_predict
+
+            print(cnn_predict(args.input, args.checkpoint, args.output, device=args.device,
+                              tile_size=args.tile_size, halo=args.halo))
+        elif args.cnn_cmd == "quantify":
+            from deadwoodai.post.stem_volume import quantify
+
+            print(quantify(args.polygons,args.reference_raster,args.output,axes_path=args.stem_axes,
+                coverage_reference=args.coverage_reference,grid_reference=args.grid_reference,
+                spacing_m=args.profile_spacing_m,min_length_m=args.min_length_m,
+                diameter_scale=args.diameter_scale,split_junctions=args.split_junctions))
+        elif args.cnn_cmd == "refine-sam":
+            from deadwoodai.learning.prompt_sam import prompt_sam
+
+            print(prompt_sam(args.input, args.probability, args.sam_checkpoint, args.output,
+                  device=args.device, model_type=args.model_type, threshold=args.threshold,
+                  min_area_m2=args.min_area_m2, min_length_m=args.min_length_m,
+                  tile_size=args.tile_size, overlap=args.overlap, box_margin=args.box_margin,
+                  batch_size=args.batch_size, resume=args.resume))
+        return 0
 
     if args.cmd == "info":
         from deadwoodai import __version__
@@ -586,7 +697,12 @@ def main() -> int:
 
     if args.cmd == "predict":
         from deadwoodai.pipeline import predict
-        result = predict(Path(args.input), Path(args.output), device=args.device, points_per_batch=args.points_per_batch, run_analysis=not args.no_analysis)
+        if (args.swinir_weights is None) != (args.swinir_architecture is None):
+            p.error("--swinir-weights and --swinir-architecture must be supplied together")
+        result = predict(Path(args.input), Path(args.output), device=args.device, points_per_batch=args.points_per_batch, run_analysis=not args.no_analysis,
+                         preprocess_mode=args.preprocess_mode,
+                         **({"swinir_weights": args.swinir_weights, "swinir_architecture": args.swinir_architecture}
+                            if args.swinir_weights is not None else {}))
         print("\n[OK] DeadwoodAI complete workflow finished")
         print(f"  Output: {Path(args.output).expanduser().resolve()}")
         print(f"  SAM profile : {result['sam_profile']}")
@@ -781,6 +897,9 @@ def main() -> int:
     if args.cmd == "post":
         from deadwoodai.post.postprocess_pipeline import run_pipeline
 
+        if args.split_junctions and args.reference_raster is None:
+            raise ValueError("--split-junctions requires --reference-raster")
+
         run_pipeline(
             in_path=Path(args.inp),
             out_dir=Path(args.out_dir),
@@ -799,6 +918,12 @@ def main() -> int:
             overlap_ratio=float(args.overlap_ratio),
             do_straighten=bool(args.straighten),
             show_progress=(not args.no_progress),
+            junction_split=({"raster": args.reference_raster,
+                             "continuation_angle": args.continuation_angle,
+                             "bend_angle": args.bend_angle,
+                             "min_arm_widths": args.min_arm_widths,
+                             "lookahead_m": args.junction_lookahead_m,
+                             "min_spur_m": args.min_spur_m} if args.split_junctions else None),
         )
         return 0
 

@@ -197,6 +197,7 @@ def merge_overlaps_into_largest(
     gdf: gpd.GeoDataFrame,
     overlap_ratio: float = 0.70,
     show_progress: bool = True,
+    preserve_split_siblings: bool = False,
 ) -> gpd.GeoDataFrame:
     """
     Merge polygons that overlap heavily by union-ing into the larger polygon.
@@ -249,6 +250,10 @@ def merge_overlaps_into_largest(
 
             for j in cand_idx:
                 if j == i or j in dropped:
+                    continue
+                if (preserve_split_siblings and "split_src" in df.columns and
+                        df.at[i, "split_src"] == df.at[j, "split_src"]):
+                    # A shared junction core must not undo an intentional split.
                     continue
 
                 gj = new_geoms[j]
@@ -342,6 +347,7 @@ def run_pipeline(
     overlap_ratio: float,
     do_straighten: bool,
     show_progress: bool = True,
+    junction_split: dict | None = None,
 ) -> None:
     in_path = Path(in_path).expanduser().resolve()
     out_dir = Path(out_dir).expanduser().resolve()
@@ -358,6 +364,31 @@ def run_pipeline(
 
     print("Ensuring projected meters CRS...")
     gdf = ensure_projected_meters(gdf)
+
+    split_axes = None
+    if junction_split:
+        import pandas as pd
+        from .junction_split import split_polygons, generalize_parts, chamber_interfaces
+
+        options = dict(junction_split)
+        raster = options.pop("raster")
+        write_shp(gdf, out_dir / "cnn_original_candidates.shp")
+        gdf, split_axes, split_audit = split_polygons(gdf, raster, **options)
+        gdf.to_file(out_dir / "junction_parts.gpkg", layer="junction_parts", driver="GPKG")
+        write_shp(gdf, out_dir / "junction_parts.shp")
+        if len(split_axes):
+            split_axes.to_file(out_dir / "junction_axes.gpkg", layer="junction_axes", driver="GPKG")
+        cuts = chamber_interfaces(gdf)
+        if len(cuts):
+            cuts.to_file(out_dir / "junction_cuts.gpkg", layer="junction_cuts", driver="GPKG")
+            write_shp(cuts, out_dir / "junction_cuts.shp")
+        pd.DataFrame(split_audit).to_csv(out_dir / "junction_audit.csv", index=False)
+        # Generalize axes while keeping the chamber partition exact: rebuilding
+        # independent buffers here would open gaps along the shared necks.
+        generalized_all, candidate_lines = generalize_parts(gdf, split_axes, rebuild=False)
+        write_shp(generalized_all, out_dir / "generalized_candidates.shp")
+        if len(candidate_lines):
+            write_shp(candidate_lines, out_dir / "candidate_centerlines.shp")
 
     print("Computing shape metrics...")
     gdfm = add_shape_metrics(gdf)
@@ -407,12 +438,22 @@ def run_pipeline(
 
     write_shp(logs_only, out_dir / "logs_only.shp")
     print(f"wrote logs_only.shp (n={len(logs_only)})")
+    if junction_split:
+        import pandas as pd
+        selected_ids = set(logs_only["part_id"])
+        selection = gdfm.drop(columns="geometry").copy()
+        selection["selected"] = selection["part_id"].isin(selected_ids)
+        selection.to_csv(out_dir / "part_selection.csv", index=False)
+        unselected = gdfm.loc[~gdfm["part_id"].isin(selected_ids)]
+        if len(unselected):
+            unselected.to_file(out_dir / "unselected_parts.gpkg", layer="unselected_parts", driver="GPKG")
 
     print("Step 2: merge overlaps...")
     merged = merge_overlaps_into_largest(
         logs_only,
         overlap_ratio=float(overlap_ratio),
         show_progress=show_progress,
+        preserve_split_siblings=bool(junction_split),
     )
     merged = _keep_polygons(merged)
 
@@ -425,7 +466,17 @@ def run_pipeline(
     print(f"wrote logs_merged.shp (n={len(merged)})")
 
     # Straighten + centerlines
-    if do_straighten and len(merged) > 0:
+    if junction_split:
+        from .junction_split import generalize_parts
+
+        straight, lines = generalize_parts(merged, split_axes, rebuild=False)
+        if len(straight):
+            straight = add_shape_metrics(straight)
+        if do_straighten:
+            write_shp(straight, out_dir / "logs_merged_straightened.shp")
+        write_shp(lines, out_dir / "logs_centerlines.shp")
+        print(f"Junction-aware output: {len(straight)} selected polygons, {len(lines)} medial centerlines")
+    elif do_straighten and len(merged) > 0:
         print("Step 3: straighten merged logs...")
         straight = straighten_logs(
             merged,

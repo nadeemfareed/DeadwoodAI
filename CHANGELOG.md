@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.0 - 2026-12-08
+
+- Added optional supervised U-Net training, tiled inference, and label preparation.
+- Added independent point, mask, object, and centerline assessment tools.
+- Added junction-aware polygon refinement and unsplit area/volume-proxy summaries.
+- Added real-data README examples and CNN architecture documentation.
+- Made NAIP/STAC dependencies optional at import time and clarified installation extras.
+- Removed experimental image-boundary refinements that were not reliable for the study data.
+
 ## 0.1.2 - 2026-10-07
 
 - Hardened Windows installation by using the pip-managed headless OpenCV runtime.
