@@ -1,6 +1,6 @@
 # Third-Party Software and Models
 
-DeadwoodAI is distributed under AGPL-3.0-only. It depends on third-party software with its own licenses and terms. Users and redistributors are responsible for complying with those terms.
+DeadwoodAI is distributed under GPL-3.0-only. It depends on third-party software with its own licenses and terms. Users and redistributors are responsible for complying with those terms.
 
 ## Segment Anything
 
