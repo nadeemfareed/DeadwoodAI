@@ -8,7 +8,9 @@ DeadwoodAI supports both **single-image processing** and **multi-temporal analys
 
 ## Contents
 
+- [Quick start](#quick-start)
 - [Workflow](#workflow)
+- [Which command should I use?](#which-command-should-i-use)
 - [Real-data example](#real-data-example)
 - [Key capabilities](#key-capabilities)
 - [Requirements](#requirements)
@@ -27,6 +29,7 @@ DeadwoodAI supports both **single-image processing** and **multi-temporal analys
 - [GPU and performance behavior](#gpu-and-performance-behavior)
 - [Reproducibility](#reproducibility)
 - [Scientific interpretation and limitations](#scientific-interpretation-and-limitations)
+- [Troubleshooting](#troubleshooting)
 - [Development and testing](#development-and-testing)
 - [Migration to another workstation](#migration-to-another-workstation)
 - [Optional U-Net learning](#optional-u-net-learning)
@@ -37,6 +40,19 @@ DeadwoodAI supports both **single-image processing** and **multi-temporal analys
 - [Quick reference](#quick-reference)
 
 ---
+
+## Quick start
+
+After installing DeadwoodAI, PyTorch, and Segment Anything as described below, download and verify the managed SAM model, check the environment, then run the end-to-end workflow on a georeferenced RGB GeoTIFF:
+
+```bash
+deadwoodai sam-model download
+deadwoodai sam-model verify
+deadwoodai doctor
+deadwoodai predict --input orthomosaic.tif --output results --device auto
+```
+
+The optional supervised U-Net workflow is available separately through `deadwoodai cnn`; see [Optional U-Net learning](#optional-u-net-learning).
 
 ## Workflow
 
@@ -51,6 +67,19 @@ Vector source: [deadwoodai_workflow.svg](docs/images/deadwoodai_workflow.svg).
 3. **(c) GIS refinement and products.** Vectorize the probability raster, then apply the configured geometry workflow: junction splitting where requested, overlap and artifact repair, log-shape screening, merging or straightening, and centerline extraction. Outputs can include log polygons, centerlines, summaries, and optional area or volume-proxy grids.
 
 The SAM workflow is the reference segmentation path. The U-Net and CNN-specific geometry steps are documented as optional or experimental; their output quality depends on the image, labels, and settings. Since CNN training can use SAM-derived pseudo-labels, agreement between SAM and CNN is not independent accuracy validation. See [single-image processing](#1-complete-processing-of-a-single-image), [post-processing](#3-post-processing-only), and [optional U-Net learning](#optional-u-net-learning) for commands and details.
+
+## Which command should I use?
+
+| Goal | Command |
+|---|---|
+| Process one local RGB GeoTIFF end to end | `deadwoodai predict` |
+| Generate SAM candidate polygons only | `deadwoodai sam` |
+| Refine an existing candidate vector layer | `deadwoodai post` |
+| Train or run the optional U-Net | `deadwoodai cnn` |
+| Process repeated local acquisitions | `deadwoodai timeseries` |
+| Discover or download NAIP imagery | `deadwoodai acquire-naip` |
+| Run the NAIP acquisition-to-mapping workflow | `deadwoodai workflow` |
+| Check software, GPU, and model readiness | `deadwoodai doctor` |
 
 ## Real-data example
 
@@ -671,6 +700,48 @@ Important considerations include:
 - Apparent appearance or disappearance of an object between dates should not automatically be interpreted as recruitment, mortality, movement, or decomposition without independent evidence.
 - The CWD `volume_proxy_m3` quantity is a **cylindrical geometric proxy** derived from estimated log dimensions. It is not a calibrated biomass, fuel-mass, or true wood-volume estimate unless independently calibrated for the study.
 - Reference thresholds may require validation before application to substantially different sensors, ecosystems, image resolutions, or study objectives.
+
+## Troubleshooting
+
+Start with the diagnostic command:
+
+```bash
+deadwoodai doctor
+```
+
+If processing does not start, confirm that the input is a readable, georeferenced RGB GeoTIFF, that the Segment Anything import passes, and that the managed model is verified.
+
+### Model not found or not verified
+
+```bash
+deadwoodai sam-model status
+deadwoodai sam-model download
+deadwoodai sam-model verify
+```
+
+### CUDA is unavailable or GPU memory is limited
+
+CPU processing is supported, although SAM ViT-H is substantially slower. To force CPU execution:
+
+```bash
+deadwoodai predict --input orthomosaic.tif --output results --device cpu
+```
+
+The automatic prompt batching is the recommended starting point. Advanced users can adjust `--points_per_batch` as a performance setting.
+
+### SAM candidates already exist
+
+Skip segmentation and run post-processing on the existing candidate layer:
+
+```bash
+deadwoodai post --in sam_candidates.gpkg --out_dir deadwood --straighten
+```
+
+### Re-running analysis
+
+A standard `predict` run already performs analysis. Standalone analysis commands are intended to regenerate or inspect products from existing post-processing outputs.
+
+See [Scientific interpretation and limitations](#scientific-interpretation-and-limitations) for validation requirements. A successful software run does not establish mapping accuracy.
 
 ## Development and testing
 
