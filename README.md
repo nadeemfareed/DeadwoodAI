@@ -8,26 +8,47 @@ The public repository contains the software and example figures. It does **not**
 
 ### 1. Install the reference environment
 
-The reference environment is Python 3.10 with PyTorch 2.3.1/CUDA 12.1 and a pinned Segment Anything source revision.
+The supplied Conda file creates a small Python 3.10 base environment. PyTorch is installed separately for the machine's hardware, and the pinned Segment Anything implementation and DeadwoodAI package are then installed into that environment.
 
 ~~~bash
 git clone https://github.com/nadeemfareed/DeadwoodAI.git
 cd DeadwoodAI
 conda env create -f environment/deadwoodai.yml
 conda activate deadwoodai
+python -m pip install --upgrade pip
+~~~
+
+Choose **one** PyTorch build for your computer.
+
+CUDA 12.1:
+
+~~~bash
+python -m pip install torch==2.3.1 torchvision==0.18.1 --index-url https://download.pytorch.org/whl/cu121 --extra-index-url https://pypi.org/simple
+~~~
+
+CPU-only:
+
+~~~bash
+python -m pip install torch==2.3.1 torchvision==0.18.1 --index-url https://download.pytorch.org/whl/cpu --extra-index-url https://pypi.org/simple
+~~~
+
+Then install the pinned SAM implementation and DeadwoodAI:
+
+~~~bash
+python -m pip install "git+https://github.com/facebookresearch/segment-anything.git@dca509fe793f601edb92606367a655c15ac00fdf"
 python -m pip install -e .
+deadwoodai sam-model download
+deadwoodai sam-model verify
 deadwoodai doctor
 ~~~
 
-PyTorch/CUDA availability depends on the computer. Use the supplied Conda environment for the reference stack, or install a compatible PyTorch build for the target system before installing the package.
+The PyTorch commands install pinned builds for CUDA 12.1 or CPU-only Windows/Linux. The first SAM ViT-H download is several gigabytes. The model is stored outside the repository and checked against its SHA-256 digest.
 
 ### 2. Run SAM candidate mapping and GIS refinement
 
 Use a georeferenced RGB orthomosaic in GeoTIFF format:
 
 ~~~bash
-deadwoodai sam-model download
-deadwoodai sam-model verify
 deadwoodai predict --input path/to/orthomosaic_rgb.tif --output results/sam_gis --device auto
 ~~~
 

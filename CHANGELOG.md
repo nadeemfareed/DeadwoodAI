@@ -9,6 +9,7 @@
 - Made NAIP/STAC dependencies optional at import time and clarified installation extras.
 - Removed experimental image-boundary refinements that were not reliable for the study data.
 - Condensed the README to the core reproduction steps and updated the project license to GPL-3.0-only.
+- Simplified the Conda bootstrap and documented CPU/CUDA installation choices.
 
 ## 0.1.2 - 2026-10-07
 
