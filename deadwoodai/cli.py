@@ -32,7 +32,7 @@ def build_parser() -> argparse.ArgumentParser:
     # -------------------------------------------------
     sub.add_parser("doctor", help="Check DeadwoodAI runtime, geospatial stack, SAM checkpoint, and GPU")
 
-    cnn = sub.add_parser("cnn", help="Prepare sparse labels, train U-Net, or predict wood probability")
+    cnn = sub.add_parser("cnn", help="Prepare labels, train U-Net, predict probability, and vectorize candidates")
     cnn_sub = cnn.add_subparsers(dest="cnn_cmd", required=True)
     cnn_prepare = cnn_sub.add_parser("prepare", help="Build contracted wood labels and reviewed background")
     cnn_prepare.add_argument("--manifest", required=True, type=Path)
@@ -62,6 +62,17 @@ def build_parser() -> argparse.ArgumentParser:
     cnn_predict.add_argument("--device", choices=["cpu", "cuda"], default="cpu")
     cnn_predict.add_argument("--tile-size", type=int, default=256)
     cnn_predict.add_argument("--halo", type=int, default=32)
+    cnn_vectorize = cnn_sub.add_parser(
+        "vectorize", help="Convert a wood-probability raster to candidate polygons"
+    )
+    cnn_vectorize.add_argument("--probability", required=True, type=Path)
+    cnn_vectorize.add_argument("--output", required=True, type=Path)
+    cnn_vectorize.add_argument("--threshold", type=float, default=0.5)
+    cnn_vectorize.add_argument("--min-area-m2", type=float, default=0.1)
+    cnn_vectorize.add_argument("--mask-output", type=Path,
+                               help="Optional binary-mask GeoTIFF path (default: next to output)")
+    cnn_vectorize.add_argument("--overwrite", action="store_true",
+                               help="Replace existing vector and mask outputs")
     cnn_quantify = cnn_sub.add_parser("quantify", help="Keep wood polygons unsplit; measure stem profiles and 10/30 m area-volume grids")
     cnn_quantify.add_argument("--polygons", required=True, type=Path)
     cnn_quantify.add_argument("--reference-raster", required=True, type=Path)
@@ -370,7 +381,7 @@ def build_parser() -> argparse.ArgumentParser:
     # -------------------------------------------------
     # post
     # -------------------------------------------------
-    post = sub.add_parser("post", help="Run post-processing pipeline for SAM polygons")
+    post = sub.add_parser("post", help="Refine candidate polygons into final log products")
     post.add_argument("--in", dest="inp", required=True, help="Input .gpkg or .shp")
     post.add_argument("--out_dir", required=True, help="Output directory")
 
@@ -583,6 +594,14 @@ def main() -> int:
 
             print(cnn_predict(args.input, args.checkpoint, args.output, device=args.device,
                               tile_size=args.tile_size, halo=args.halo))
+        elif args.cnn_cmd == "vectorize":
+            from deadwoodai.learning.vectorize import vectorize_probability
+
+            print(vectorize_probability(
+                args.probability, args.output, threshold=args.threshold,
+                min_area_m2=args.min_area_m2, mask_path=args.mask_output,
+                overwrite=args.overwrite,
+            ))
         elif args.cnn_cmd == "quantify":
             from deadwoodai.post.stem_volume import quantify
 

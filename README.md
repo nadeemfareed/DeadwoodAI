@@ -108,9 +108,17 @@ Use **cpu** instead of **cuda** in the commands when a CUDA-capable NVIDIA GPU i
 
 **Reproduction limit:** the CNN training code requires an independently reviewed validation partition. This is necessary to report validation metrics responsibly, but it is not the same as reproducing a same-case pseudo-label-only training run. The study inputs, prepared labels, and trained weights are not included here.
 
-### 5. GIS products and assessment
+### 5. Vectorize CNN predictions and refine GIS products
 
-The SAM/GIS command above includes the vector geometry refinement path. The CNN prediction command ends with a probability raster; the probability-to-polygon conversion used for the study's final CNN vector products is not currently exposed as a DeadwoodAI CLI command. The GIS post-processing command accepts vector polygons, not a probability raster.
+Convert the georeferenced wood-probability raster into candidate polygons, then pass those polygons to the GIS refinement pipeline. The candidate step thresholds the probability raster, polygonizes 8-connected regions, repairs invalid geometries, and removes components below the minimum mapped area. The GeoPackage records area, minimum-rectangle length and width, and elongation for each retained candidate. The threshold and area cutoff shown below match the study workflow.
+
+~~~bash
+deadwoodai cnn vectorize --probability results/wood_probability.tif --output results/cnn_candidates.gpkg --threshold 0.5 --min-area-m2 0.1
+
+deadwoodai post --in results/cnn_candidates.gpkg --out_dir results/cnn_final --reference-raster path/to/orthomosaic_3band.tif --split-junctions --straighten
+~~~
+
+The vectorization command also writes a thresholded mask beside the GeoPackage (by default, `cnn_mask_050.tif`). The `post` command performs the GIS geometry refinement and writes the final polygon and centerline products. Use `deadwoodai cnn vectorize --help` and `deadwoodai post --help` to inspect the options and their defaults.
 
 Assess accuracy against independent human reference data. SAM-derived training labels and agreement between SAM and CNN are not independent validation. The assessment commands are available under **deadwoodai assess --help**; choose point, pixel, object, or centerline metrics to match the reference design and mapping objective.
 
