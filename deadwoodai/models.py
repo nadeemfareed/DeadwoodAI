@@ -295,7 +295,7 @@ def resolve_sam_checkpoint(cfg: dict) -> str:
 
 
 def export_model(destination: str | Path, model: str = DEFAULT_MODEL) -> Path:
-    """Copy a verified managed model into a portable migration location."""
+    """Copy a verified managed model into a portable checkpoint bundle."""
     import shutil
     src = get_model_path(model)
     verification = verify_model(model)

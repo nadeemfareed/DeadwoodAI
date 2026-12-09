@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "deadwoodai"
-version = "0.2.0"
-description = "Geospatial deadwood mapping with SAM, supervised CNN segmentation, and GIS post-processing."
+version = "0.3.0"
+description = "SAM, CNN, and GIS geometric refinement for automated coarse woody debris mapping from UAS imagery."
 readme = "README.md"
 requires-python = ">=3.10,<3.13"
 license = "GPL-3.0-only"
@@ -46,9 +46,6 @@ dependencies = [
 # Optional U-Net training. Choose the PyTorch CPU/CUDA build for your platform.
 cnn = ["torch>=2.2,<3"]
 
-# Optional SwinIR architecture loading for learned 2× RGB restoration.
-super-resolution = ["timm==0.4.12"]
-
 # NAIP/STAC acquisition is optional for users who already have local imagery.
 naip = [
   "pystac-client",
@@ -85,7 +82,6 @@ dev = [
 # Convenience bundle
 all = [
   "torch>=2.2,<3",
-  "timm==0.4.12",
   "pystac-client",
   "planetary-computer",
   "dask",

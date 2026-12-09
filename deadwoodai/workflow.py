@@ -1,0 +1,365 @@
+"""Single-command local-image workflow from SAM pseudo-labels to CWD products."""
+from __future__ import annotations
+
+import json
+import math
+import re
+from datetime import datetime, timezone
+from pathlib import Path
+
+from deadwoodai import __version__
+
+
+def _write_manifest(path: Path, value: dict) -> None:
+    temporary = path.with_name(path.name + ".partial")
+    temporary.write_text(json.dumps(value, indent=2), encoding="utf-8")
+    temporary.replace(path)
+
+
+def _feature_count(path: Path) -> int:
+    import geopandas as gpd
+
+    if not path.is_file():
+        return 0
+    frame = gpd.read_file(path)
+    return int((frame.geometry.notna() & ~frame.geometry.is_empty).sum())
+
+
+def _validated_image(path: Path) -> tuple[list[int], float]:
+    import rasterio
+    from pyproj import CRS
+
+    from deadwoodai.learning.labels import rgb_bands
+
+    with rasterio.open(path) as image:
+        if image.crs is None:
+            raise ValueError("Input GeoTIFF must have a georeferenced projected CRS in metres")
+        crs = CRS.from_user_input(image.crs)
+        if not crs.is_projected or not crs.axis_info:
+            raise ValueError("Input GeoTIFF CRS must be projected with metre units")
+        if any(abs(float(axis.unit_conversion_factor or 0) - 1.0) > 1e-9
+               for axis in crs.axis_info[:2]):
+            raise ValueError("Input GeoTIFF horizontal CRS units must be metres")
+        bands = rgb_bands(image)
+        determinant = abs(
+            float(image.transform.a) * float(image.transform.e)
+            - float(image.transform.b) * float(image.transform.d)
+        )
+        if not math.isfinite(determinant) or determinant <= 0:
+            raise ValueError("Input GeoTIFF has an invalid pixel transform")
+        return bands, math.sqrt(determinant)
+
+
+def _cnn_device(requested: str, torch) -> str:
+    if requested not in {"auto", "cpu", "cuda"}:
+        raise ValueError("device must be auto, cpu, or cuda")
+    if requested == "cuda" and not torch.cuda.is_available():
+        raise RuntimeError("CUDA was requested, but this PyTorch installation cannot access CUDA")
+    return "cuda" if requested == "cuda" or (
+        requested == "auto" and torch.cuda.is_available()
+    ) else "cpu"
+
+
+def _candidate_frame(paths: list[tuple[Path, str]], target_crs):
+    import geopandas as gpd
+
+    records = []
+    for vector_path, source_name in paths:
+        if not vector_path.is_file():
+            continue
+        frame = gpd.read_file(vector_path)
+        if frame.empty:
+            continue
+        if frame.crs is None:
+            raise ValueError(f"Candidate polygons have no CRS: {vector_path}")
+        frame = frame.to_crs(target_crs)
+        for source_id, geometry in enumerate(frame.geometry, start=1):
+            if geometry is None or geometry.is_empty:
+                continue
+            if geometry.geom_type not in {"Polygon", "MultiPolygon"}:
+                continue
+            records.append({"source": source_name, "source_id": source_id,
+                            "geometry": geometry})
+    if not records:
+        import pandas as pd
+
+        return gpd.GeoDataFrame(
+            {"source": pd.Series(dtype="object"),
+             "source_id": pd.Series(dtype="int64"),
+             "geometry": gpd.GeoSeries([], crs=target_crs)},
+            geometry="geometry", crs=target_crs,
+        )
+    return gpd.GeoDataFrame(records, geometry="geometry", crs=target_crs)
+
+
+def _write_zero_reports(report_dir: Path) -> None:
+    import pandas as pd
+
+    distributions = report_dir / "deadwood"
+    cwd = report_dir / "cwd_indicators"
+    distributions.mkdir(parents=True, exist_ok=True)
+    cwd.mkdir(parents=True, exist_ok=True)
+    pd.DataFrame([
+        {"layer": name, "n_features": 0}
+        for name in ("logs_merged", "logs_merged_straightened", "logs_centerlines")
+    ]).to_csv(distributions / "summary_stats.csv", index=False)
+    pd.DataFrame([
+        {"layer": name, "n_features": 0}
+        for name in ("logs_merged", "logs_merged_straightened", "logs_centerlines")
+    ]).to_csv(cwd / "cwd_summary.csv", index=False)
+    (cwd / "cwd_outputs_readme.txt").write_text(
+        "No log polygons passed the configured GIS selection in this run.\n",
+        encoding="utf-8",
+    )
+
+
+def run_workflow(
+    input_image,
+    output_dir,
+    *,
+    device="auto",
+    epochs=20,
+    tile_size=128,
+    batch_size=4,
+    max_tiles=2000,
+    inset_m=0.03,
+    boundary_ring_m=0.4,
+    boundary_guard_m=None,
+    pseudo_weight=0.5,
+    background_weight=0.5,
+    threshold=0.5,
+    min_area_m2=0.1,
+    seed=27,
+    grid_cell_m=10.0,
+    ripley=True,
+) -> dict:
+    """Run SAM, train a same-image U-Net from selected SAM logs, and export CWD.
+
+    SAM-derived labels are pseudo-labels. This workflow deliberately does not
+    report validation metrics; independent reviewed labels are required for
+    accuracy assessment.
+    """
+    input_image = Path(input_image).expanduser().resolve()
+    output_dir = Path(output_dir).expanduser().resolve()
+    if not input_image.is_file():
+        raise FileNotFoundError(f"Input image not found: {input_image}")
+    if output_dir.exists() and any(output_dir.iterdir()):
+        raise FileExistsError(f"Output directory must be empty: {output_dir}")
+    if epochs < 1 or tile_size < 32 or batch_size < 1 or max_tiles < 2:
+        raise ValueError("Use epochs >= 1, tile_size >= 32, batch_size >= 1 and max_tiles >= 2")
+    if not 0 <= threshold <= 1 or min_area_m2 < 0:
+        raise ValueError("threshold must be in [0, 1] and min_area_m2 must be nonnegative")
+    if not math.isfinite(grid_cell_m) or grid_cell_m <= 0:
+        raise ValueError("grid_cell_m must be positive and finite")
+
+    output_dir.mkdir(parents=True, exist_ok=True)
+    started = datetime.now(timezone.utc).isoformat()
+    manifest_path = output_dir / "workflow_manifest.json"
+    state = {
+        "deadwoodai_version": __version__, "created_utc": started,
+        "input_image": str(input_image), "output_dir": str(output_dir),
+        "status": "running", "stage": "preflight",
+    }
+    _write_manifest(manifest_path, state)
+
+    try:
+        import rasterio
+
+        rgb_indexes, ground_sample_distance_m = _validated_image(input_image)
+        if device not in {"auto", "cpu", "cuda"}:
+            raise ValueError("device must be auto, cpu, or cuda")
+        try:
+            import torch
+        except ImportError as exc:
+            raise RuntimeError(
+                "The automated workflow requires PyTorch. Install the CPU or CUDA build "
+                "recommended in the README, then run `python -m pip install -e '.[cnn]'`."
+            ) from exc
+        cnn_device = _cnn_device(device, torch)
+        guard_m = ground_sample_distance_m if boundary_guard_m is None else boundary_guard_m
+        if not math.isfinite(guard_m) or guard_m < 0:
+            raise ValueError("boundary_guard_m must be finite and nonnegative")
+
+        from deadwoodai.pipeline import predict as run_sam
+
+        state.update(stage="sam_segmentation_and_log_selection")
+        _write_manifest(manifest_path, state)
+        sam_dir = output_dir / "sam"
+        sam_result = run_sam(input_image, sam_dir, device=device, run_analysis=False)
+        sam_vector = Path(sam_result["post_output_dir"]) / "logs_merged_straightened.shp"
+        if _feature_count(sam_vector) == 0:
+            sam_vector = sam_vector.with_name("logs_merged.shp")
+        selected_sam_logs = _feature_count(sam_vector)
+        raw_sam = Path(sam_result["sam_output"])
+        raw_sam_count = _feature_count(raw_sam)
+        state["sam"] = {
+            "raw_candidate_vector": str(raw_sam), "raw_candidate_count": raw_sam_count,
+            "selected_log_vector": str(sam_vector), "selected_log_count": selected_sam_logs,
+        }
+        if selected_sam_logs == 0:
+            state.update(
+                status="complete_no_sam_log_candidates",
+                stage="cnn_skipped_no_pseudo_positive_labels",
+                note="SAM completed, but its GIS log-selection stage returned no polygons; CNN training and inference were skipped.",
+            )
+            _write_manifest(manifest_path, state)
+            return state
+
+        from deadwoodai.learning.labels import prepare_labels
+        from deadwoodai.learning.run import predict as predict_cnn, train
+        from deadwoodai.learning.vectorize import vectorize_probability
+
+        training_dir = output_dir / "cnn" / "training"
+        training_dir.mkdir(parents=True)
+        input_stem = re.sub(r"[^A-Za-z0-9_-]+", "_", input_image.stem).strip("_-") or "scene"
+        scene_id = f"{input_stem}_sam_pseudo"
+        source_manifest = training_dir / "source_manifest.json"
+        source_manifest.write_text(json.dumps({"scenes": [{
+            "scene_id": scene_id, "site_id": input_stem, "split": "train",
+            "label_source": "pseudo", "image": str(input_image),
+            "positives": str(sam_vector), "background_weight": background_weight,
+        }]}, indent=2), encoding="utf-8")
+
+        state.update(stage="prepare_sam_pseudo_labels", training_labels=str(training_dir / "labels"))
+        _write_manifest(manifest_path, state)
+        dataset_path = prepare_labels(
+            source_manifest, training_dir / "labels", inset_m=inset_m,
+            boundary_ring_m=boundary_ring_m, boundary_guard_m=guard_m,
+        )
+
+        model_dir = training_dir / "model"
+        state.update(stage="train_same_image_unet", dataset=str(dataset_path), model_dir=str(model_dir))
+        _write_manifest(manifest_path, state)
+        checkpoint = train(
+            dataset_path, model_dir, epochs=epochs, tile_size=tile_size,
+            batch_size=batch_size, base_channels=16, learning_rate=0.001,
+            q=0.7, pseudo_weight=pseudo_weight, device=cnn_device, seed=seed,
+            pseudo_only=True, max_tiles=max_tiles,
+        )
+        with rasterio.open(input_image) as source:
+            target_crs = source.crs
+
+        probability_path = output_dir / "cnn" / "wood_probability.tif"
+        state.update(stage="full_image_cnn_inference", checkpoint=str(checkpoint),
+                     probability_raster=str(probability_path), cnn_device=cnn_device)
+        _write_manifest(manifest_path, state)
+        predict_cnn(input_image, checkpoint, probability_path, device=cnn_device,
+                    tile_size=tile_size, halo=max(0, min(16, tile_size // 4)))
+
+        candidate_path = output_dir / "cnn" / "cnn_candidates.gpkg"
+        state.update(stage="cnn_vectorization", cnn_candidate_vector=str(candidate_path))
+        _write_manifest(manifest_path, state)
+        vectorization = vectorize_probability(
+            probability_path, candidate_path, threshold=threshold,
+            min_area_m2=min_area_m2,
+        )
+        state["cnn"] = {
+            "checkpoint": str(checkpoint), "probability_raster": str(probability_path),
+            "candidate_vector": str(candidate_path),
+            "candidate_count": int(vectorization["candidate_components"]),
+            "training_labels": str(dataset_path.parent),
+            "training_manifest": str(model_dir / "training_manifest.json"),
+        }
+
+        state.update(stage="write_unrefined_combined_candidates")
+        _write_manifest(manifest_path, state)
+        raw_dir = output_dir / "outputs" / "raw"
+        raw_dir.mkdir(parents=True, exist_ok=True)
+        combined = _candidate_frame(
+            [(raw_sam, "SAM"), (candidate_path, "CNN")], target_crs
+        )
+        if combined.empty:
+            state.update(status="complete_no_candidates", stage="no_raw_candidates")
+            _write_manifest(manifest_path, state)
+            return state
+        combined_gpkg = raw_dir / "sam_cnn_candidates.gpkg"
+        combined_shp = raw_dir / "sam_cnn_candidates.shp"
+        combined.to_file(combined_gpkg, layer="sam_cnn_candidates", driver="GPKG", index=False)
+        combined.to_file(combined_shp, driver="ESRI Shapefile", index=False)
+        state["raw_combined"] = {
+            "vector_gpkg": str(combined_gpkg), "vector_shp": str(combined_shp),
+            "feature_count": int(len(combined)),
+            "sam_feature_count": int((combined["source"] == "SAM").sum()),
+            "cnn_feature_count": int((combined["source"] == "CNN").sum()),
+        }
+
+        from deadwoodai.post.profiles import get_post_profile
+        from deadwoodai.post.postprocess_pipeline import run_pipeline
+
+        final_dir = output_dir / "outputs" / "refined"
+        final_dir.mkdir(parents=True)
+        profile = get_post_profile()
+        state.update(stage="gis_geometry_refinement", final_products=str(final_dir))
+        _write_manifest(manifest_path, state)
+        run_pipeline(
+            in_path=combined_gpkg, out_dir=final_dir,
+            rect_fill_min=profile["rect_fill_min"],
+            box_max_elong=profile["box_max_elong"], box_min_area=profile["box_min_area"],
+            max_area=profile["max_area"], max_wid=profile["max_wid"],
+            max_len=profile["max_len"], min_area=profile["min_area"],
+            min_len=profile["min_len"], log_max_wid=profile["log_max_wid"],
+            min_lw=profile["min_lw"], min_elong=profile["min_elong"],
+            max_compact=profile["max_compact"], overlap_ratio=profile["overlap_ratio"],
+            do_straighten=True, show_progress=True,
+            junction_split={
+                "raster": input_image, "continuation_angle": 25.0,
+                "bend_angle": 35.0, "min_arm_widths": 1.5,
+                "lookahead_m": 0.5, "min_spur_m": 0.2,
+            },
+        )
+
+        report_dir = output_dir / "reports"
+        state.update(stage="deadwood_and_cwd_reporting", reports=str(report_dir))
+        _write_manifest(manifest_path, state)
+        final_polygons = final_dir / "logs_merged_straightened.shp"
+        final_lines = final_dir / "logs_centerlines.shp"
+        final_merged = final_dir / "logs_merged.shp"
+        final_count = _feature_count(final_polygons)
+        if final_count:
+            from deadwoodai.post.stats_and_viz import run_stats
+            from deadwoodai.post.cwd_indicators import run as run_cwd
+
+            run_stats(final_dir, report_dir=report_dir / "deadwood", compare=True)
+            run_cwd(final_merged, final_polygons, final_lines,
+                    report_dir / "cwd_indicators", grid_cell_m=grid_cell_m,
+                    ripley=ripley, pdf=True)
+        else:
+            _write_zero_reports(report_dir)
+
+        state.update(
+            status="complete", stage="complete",
+            outputs={
+                "training_label_raster": str(dataset_path.parent / scene_id / "labels.tif"),
+                "training_dataset_manifest": str(dataset_path),
+                "model_checkpoint": str(checkpoint),
+                "wood_probability_raster": str(probability_path),
+                "unrefined_combined_candidates_gpkg": str(combined_gpkg),
+                "unrefined_combined_candidates_shp": str(combined_shp),
+                "refined_log_polygons_shp": str(final_polygons),
+                "refined_centerlines_shp": str(final_lines),
+                "deadwood_reports": str(report_dir / "deadwood"),
+                "cwd_reports": str(report_dir / "cwd_indicators"),
+            },
+            refined_polygon_count=final_count,
+            centerline_count=_feature_count(final_lines),
+            parameters={
+                "rgb_band_indexes": rgb_indexes,
+                "ground_sample_distance_m": ground_sample_distance_m,
+                "pseudo_label_inset_m": inset_m,
+                "provisional_background_ring_m": boundary_ring_m,
+                "boundary_guard_m": guard_m,
+                "training_epochs": epochs, "training_tile_size_px": tile_size,
+                "training_tile_limit": max_tiles, "batch_size": batch_size,
+                "learning_rate": 0.001, "generalized_cross_entropy_q": 0.7,
+                "pseudo_label_weight": pseudo_weight,
+                "threshold": threshold, "minimum_candidate_area_m2": min_area_m2,
+                "cwd_grid_cell_m": grid_cell_m,
+                "independent_accuracy_assessment": "not performed",
+            },
+        )
+        _write_manifest(manifest_path, state)
+        return state
+    except Exception as exc:
+        state.update(status="failed", error_type=type(exc).__name__, error=str(exc))
+        _write_manifest(manifest_path, state)
+        raise

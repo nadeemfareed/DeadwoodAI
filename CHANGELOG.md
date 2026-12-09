@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.0 - 2026-12-09
+
+- Replaced the manual scene-manifest path in the primary local workflow with one command for SAM labeling, same-image U-Net training, full-image inference, and CWD products.
+- Added saved SAM-derived training-label rasters, raw combined SAM/CNN candidates, refined polygons, centerlines, and deadwood/CWD reports.
+- Added pseudo-only training mode without validation metrics and recorded the no-independent-validation policy in model metadata.
+- Added reproducible training-tile limits and refreshed the README, project title, and citation metadata.
+- Removed exploratory CNN-prompted SAM, learned super-resolution, and alternate illumination-preprocessing paths from the public command surface.
+- Removed machine-specific migration-bundle scripts and manuscript-only generated figures from the public source tree.
+
 ## 0.2.0 - 2026-12-08
 
 - Added optional supervised U-Net training, tiled inference, and label preparation.

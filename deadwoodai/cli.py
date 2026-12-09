@@ -84,22 +84,6 @@ def build_parser() -> argparse.ArgumentParser:
     cnn_quantify.add_argument("--min-length-m", type=float, default=1.)
     cnn_quantify.add_argument("--diameter-scale", type=float, default=1., help="Optional reference-calibrated multiplier of measured diameters")
     cnn_quantify.add_argument("--split-junctions", action="store_true", help="Export a separate optional split set; primary polygons stay intact")
-    cnn_sam = cnn_sub.add_parser("refine-sam", help="Use CNN candidate boxes to prompt native SAM boundaries")
-    cnn_sam.add_argument("--input", required=True, type=Path)
-    cnn_sam.add_argument("--probability", required=True, type=Path)
-    cnn_sam.add_argument("--sam-checkpoint", required=True, type=Path)
-    cnn_sam.add_argument("--output", required=True, type=Path)
-    cnn_sam.add_argument("--device", choices=["cpu", "cuda"], default="cpu")
-    cnn_sam.add_argument("--model-type", choices=["vit_h", "vit_l", "vit_b"], default="vit_h")
-    cnn_sam.add_argument("--threshold", type=float, default=.5)
-    cnn_sam.add_argument("--min-area-m2", type=float, default=.1)
-    cnn_sam.add_argument("--min-length-m", type=float, default=1.)
-    cnn_sam.add_argument("--tile-size", type=int, default=1024)
-    cnn_sam.add_argument("--overlap", type=int, default=256)
-    cnn_sam.add_argument("--box-margin", type=int, default=4)
-    cnn_sam.add_argument("--batch-size", type=int, default=4)
-    cnn_sam.add_argument("--resume", action="store_true")
-
     # -------------------------------------------------
     # model
     # -------------------------------------------------
@@ -154,11 +138,11 @@ def build_parser() -> argparse.ArgumentParser:
         choices=["vit_h", "vit_l", "vit_b"],
     )
 
-    model_export = model_sub.add_parser("export", help="Copy a verified model into a migration bundle")
+    model_export = model_sub.add_parser("export", help="Copy a verified model into a checkpoint bundle")
     model_export.add_argument("--model", default="vit_h", choices=["vit_h", "vit_l", "vit_b"])
     model_export.add_argument("--destination", required=True, help="Destination directory or .pth path")
 
-    model_import = model_sub.add_parser("import", help="Import a checkpoint from a migration bundle")
+    model_import = model_sub.add_parser("import", help="Import a checkpoint from a bundle")
     model_import.add_argument("--model", default="vit_h", choices=["vit_h", "vit_l", "vit_b"])
     model_import.add_argument("--source", required=True, help="Source .pth checkpoint")
 
@@ -179,11 +163,6 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     pred.add_argument("--no_analysis", action="store_true", help="Skip statistics, distributions, and CWD indicators")
-    pred.add_argument("--swinir-weights", type=Path, help="Local lightweight SwinIR-S 2× checkpoint")
-    pred.add_argument("--swinir-architecture", type=Path, help="Trusted local upstream network_swinir.py")
-    pred.add_argument("--preprocess-mode", choices=["baseline", "illumination-clahe", "linear-contrast"], default="baseline",
-                      help="Opt-in experimental P3 illumination/CLAHE instead of baseline preprocessing")
-
     # -------------------------------------------------
     # timeseries
     # -------------------------------------------------
@@ -412,70 +391,34 @@ def build_parser() -> argparse.ArgumentParser:
     post.add_argument("--min-spur-m", type=float, default=.2)
 
     # -------------------------------------------------
-    # workflow
+    # workflow: local image -> SAM pseudo-labels -> U-Net -> CWD products
     # -------------------------------------------------
-    wf = sub.add_parser("workflow", help="Run acquire -> sam -> post in one command")
-    wf.add_argument("--aoi_path", required=True, help="AOI path (.kml/.kmz/.shp/.gpkg/.csv)")
-    wf.add_argument("--acquire_root", required=True, help="Root folder for NAIP download")
-    wf.add_argument("--aoi_name", default=None)
-    wf.add_argument("--filename", default="naip_clip.tif")
-
-    wf.add_argument("--year_min", type=int, default=2018)
-    wf.add_argument("--year_max", type=int, default=2025)
-    wf.add_argument("--prefer", choices=["best", "all", "gsd"], default="best")
-    wf.add_argument("--target_gsd", type=float, default=None)
-    wf.add_argument("--target_year", type=int, default=None)
-    wf.add_argument("--max_items", type=int, default=500)
-    wf.add_argument("--compress", default="deflate")
-    wf.add_argument("--enhance", action="store_true")
-    wf.add_argument("--enhance_method", default="percentile", choices=["percentile"])
-    wf.add_argument("--p_low", type=float, default=2.0)
-    wf.add_argument("--p_high", type=float, default=98.0)
-    wf.add_argument("--gamma", type=float, default=1.0)
-    wf.add_argument("--clahe", action="store_true")
-
-    wf.add_argument("--sam_checkpoint", default="AUTO", help="SAM checkpoint path, or AUTO to use the managed pretrained model")
-    wf.add_argument("--model_type", default=sam_defaults["model_type"], choices=["vit_h", "vit_l", "vit_b"])
-    wf.add_argument("--device", default=sam_defaults["device"])
-    wf.add_argument("--tile_size", type=int, default=sam_defaults["tile_size"])
-    wf.add_argument("--overlap", type=int, default=sam_defaults["overlap"])
-    wf.add_argument("--points_per_side", type=int, default=sam_defaults["points_per_side"])
-    wf.add_argument("--pred_iou_thresh", type=float, default=sam_defaults["pred_iou_thresh"])
-    wf.add_argument("--stability_score_thresh", type=float, default=sam_defaults["stability_score_thresh"])
-    wf.add_argument("--box_nms_thresh", type=float, default=sam_defaults["box_nms_thresh"])
-    wf.add_argument("--min_mask_region_area", type=int, default=sam_defaults["min_mask_region_area"])
-
-    wf.add_argument("--min_poly_area_map", type=float, default=sam_defaults["min_poly_area_map"])
-    wf.add_argument("--max_poly_area_map", type=float, default=sam_defaults["max_poly_area_map"])
-    wf.add_argument("--simplify_tolerance", type=float, default=sam_defaults["simplify_tolerance"])
-
-    wf.add_argument("--sam_preprocess", dest="sam_preprocess", action="store_true")
-    wf.add_argument("--no_sam_preprocess", dest="sam_preprocess", action="store_false")
-    wf.set_defaults(sam_preprocess=bool(sam_defaults["preprocess"]["enable"]))
-    wf.add_argument("--clip_percentiles", default=",".join(str(x) for x in sam_defaults["preprocess"]["clip_percentiles"]))
-    wf.add_argument("--gamma_pre", type=float, default=sam_defaults["preprocess"]["gamma"])
-    wf.add_argument("--clahe_pre", dest="clahe_pre", action="store_true")
-    wf.add_argument("--no_clahe_pre", dest="clahe_pre", action="store_false")
-    wf.set_defaults(clahe_pre=bool(sam_defaults["preprocess"]["clahe"]["enable"]))
-    wf.add_argument("--clahe_clip_limit", type=float, default=sam_defaults["preprocess"]["clahe"]["clip_limit"])
-    wf.add_argument("--clahe_tile_grid_size", type=int, default=sam_defaults["preprocess"]["clahe"]["tile_grid_size"])
-
-    wf.add_argument("--post_out_dir", required=True)
-    wf.add_argument("--rect_fill_min", type=float, default=0.92)
-    wf.add_argument("--box_max_elong", type=float, default=1.6)
-    wf.add_argument("--box_min_area", type=float, default=10.0)
-    wf.add_argument("--max_area", type=float, default=500.0)
-    wf.add_argument("--max_wid", type=float, default=8.0)
-    wf.add_argument("--max_len", type=float, default=50.0)
-    wf.add_argument("--min_area", type=float, default=0.5)
-    wf.add_argument("--min_len", type=float, default=1.0)
-    wf.add_argument("--log_max_wid", type=float, default=2.5)
-    wf.add_argument("--min_lw", type=float, default=6.0)
-    wf.add_argument("--min_elong", type=float, default=6.0)
-    wf.add_argument("--max_compact", type=float, default=0.30)
-    wf.add_argument("--overlap_ratio", type=float, default=0.70)
-    wf.add_argument("--straighten", action="store_true")
-    wf.add_argument("--no_progress", action="store_true")
+    wf = sub.add_parser(
+        "workflow",
+        help="Run the complete SAM-to-CNN-to-GIS workflow on one local GeoTIFF",
+    )
+    wf.add_argument("--input", required=True, type=Path, help="Georeferenced RGB GeoTIFF")
+    wf.add_argument("--output", required=True, type=Path, help="New output directory (must be empty)")
+    wf.add_argument("--device", choices=["auto", "cpu", "cuda"], default="auto")
+    wf.add_argument("--epochs", type=int, default=20)
+    wf.add_argument("--tile-size", type=int, default=128)
+    wf.add_argument("--batch-size", type=int, default=4)
+    wf.add_argument("--max-tiles", type=int, default=2000,
+                    help="Maximum training tiles sampled reproducibly from the labeled scene")
+    wf.add_argument("--inset-m", type=float, default=0.03)
+    wf.add_argument("--background-ring-m", type=float, default=0.4,
+                    help="Provisional background ring outside selected SAM log polygons")
+    wf.add_argument("--boundary-guard-m", type=float, default=None,
+                    help="Unknown boundary guard in metres (default: one image pixel)")
+    wf.add_argument("--pseudo-weight", type=float, default=0.5)
+    wf.add_argument("--background-weight", type=float, default=0.5,
+                    help="Weight for automatically generated provisional background pixels")
+    wf.add_argument("--threshold", type=float, default=0.5)
+    wf.add_argument("--min-area-m2", type=float, default=0.1)
+    wf.add_argument("--seed", type=int, default=27)
+    wf.add_argument("--grid-cell-m", type=float, default=10.0)
+    wf.add_argument("--no-ripley", action="store_true",
+                    help="Skip Ripley's K in spatial CWD reports")
 
     return p
 
@@ -609,14 +552,6 @@ def main() -> int:
                 coverage_reference=args.coverage_reference,grid_reference=args.grid_reference,
                 spacing_m=args.profile_spacing_m,min_length_m=args.min_length_m,
                 diameter_scale=args.diameter_scale,split_junctions=args.split_junctions))
-        elif args.cnn_cmd == "refine-sam":
-            from deadwoodai.learning.prompt_sam import prompt_sam
-
-            print(prompt_sam(args.input, args.probability, args.sam_checkpoint, args.output,
-                  device=args.device, model_type=args.model_type, threshold=args.threshold,
-                  min_area_m2=args.min_area_m2, min_length_m=args.min_length_m,
-                  tile_size=args.tile_size, overlap=args.overlap, box_margin=args.box_margin,
-                  batch_size=args.batch_size, resume=args.resume))
         return 0
 
     if args.cmd == "info":
@@ -716,12 +651,10 @@ def main() -> int:
 
     if args.cmd == "predict":
         from deadwoodai.pipeline import predict
-        if (args.swinir_weights is None) != (args.swinir_architecture is None):
-            p.error("--swinir-weights and --swinir-architecture must be supplied together")
-        result = predict(Path(args.input), Path(args.output), device=args.device, points_per_batch=args.points_per_batch, run_analysis=not args.no_analysis,
-                         preprocess_mode=args.preprocess_mode,
-                         **({"swinir_weights": args.swinir_weights, "swinir_architecture": args.swinir_architecture}
-                            if args.swinir_weights is not None else {}))
+        result = predict(
+            Path(args.input), Path(args.output), device=args.device,
+            points_per_batch=args.points_per_batch, run_analysis=not args.no_analysis,
+        )
         print("\n[OK] DeadwoodAI complete workflow finished")
         print(f"  Output: {Path(args.output).expanduser().resolve()}")
         print(f"  SAM profile : {result['sam_profile']}")
@@ -947,102 +880,27 @@ def main() -> int:
         return 0
 
     if args.cmd == "workflow":
-        from deadwoodai.acquire.naip_download import download_naip_to_acquire
-        from deadwoodai.sam.run_amg_geotiff import run_from_config
-        from deadwoodai.post.postprocess_pipeline import run_pipeline
+        from deadwoodai.workflow import run_workflow
 
-        naip_out = download_naip_to_acquire(
-            aoi_path=args.aoi_path,
-            bbox=None,
-            year_min=args.year_min,
-            year_max=args.year_max,
-            prefer=args.prefer,
-            target_gsd=args.target_gsd,
-            target_year=args.target_year,
-            max_items=args.max_items,
-            all_touched=True,
-            compress=args.compress,
-            acquire_root=args.acquire_root,
-            aoi_name=args.aoi_name,
-            filename=args.filename,
-            lon_col=None,
-            lat_col=None,
-            x_col=None,
-            y_col=None,
-            csv_crs="EPSG:4326",
-            csv_mode="points_bbox",
-            quiet_warnings=True,
-            enhance=args.enhance,
-            enhance_method=args.enhance_method,
-            p_low=args.p_low,
-            p_high=args.p_high,
-            gamma=args.gamma,
-            clahe=args.clahe,
+        result = run_workflow(
+            args.input, args.output, device=args.device, epochs=args.epochs,
+            tile_size=args.tile_size, batch_size=args.batch_size,
+            max_tiles=args.max_tiles, inset_m=args.inset_m,
+            boundary_ring_m=args.background_ring_m,
+            boundary_guard_m=args.boundary_guard_m,
+            pseudo_weight=args.pseudo_weight, background_weight=args.background_weight,
+            threshold=args.threshold, min_area_m2=args.min_area_m2, seed=args.seed,
+            grid_cell_m=args.grid_cell_m, ripley=not args.no_ripley,
         )
-
-        p_low, p_high = _parse_percentiles(args.clip_percentiles)
-        sam_cfg = {
-            "input_tif": str(naip_out),
-            "sam_checkpoint": str(args.sam_checkpoint),
-            "model_type": str(args.model_type),
-            "device": str(args.device),
-            "out_gpkg": "AUTO",
-            "out_layer": "sam_segments",
-            "use_tiles": True,
-            "tile_size": int(args.tile_size),
-            "overlap": int(args.overlap),
-            "points_per_side": int(args.points_per_side),
-            "pred_iou_thresh": float(args.pred_iou_thresh),
-            "stability_score_thresh": float(args.stability_score_thresh),
-            "box_nms_thresh": float(args.box_nms_thresh),
-            "min_mask_region_area": int(args.min_mask_region_area),
-            "min_poly_area_map": float(args.min_poly_area_map),
-            "max_poly_area_map": float(args.max_poly_area_map),
-            "simplify_tolerance": float(args.simplify_tolerance),
-            "preprocess": {
-                "enable": bool(args.sam_preprocess),
-                "clip_percentiles": [float(p_low), float(p_high)],
-                "gamma": float(args.gamma_pre),
-                "per_channel": True,
-                "clahe": {
-                    "enable": bool(args.clahe_pre),
-                    "clip_limit": float(args.clahe_clip_limit),
-                    "tile_grid_size": int(args.clahe_tile_grid_size),
-                },
-                "unsharp": {
-                    "enable": False,
-                    "amount": 0.5,
-                    "radius": 1.5,
-                },
-            },
-        }
-
-        sam_out = run_from_config(sam_cfg)
-
-        run_pipeline(
-            in_path=Path(sam_out),
-            out_dir=Path(args.post_out_dir),
-            rect_fill_min=float(args.rect_fill_min),
-            box_max_elong=float(args.box_max_elong),
-            box_min_area=float(args.box_min_area),
-            max_area=float(args.max_area),
-            max_wid=float(args.max_wid),
-            max_len=float(args.max_len),
-            min_area=float(args.min_area),
-            min_len=float(args.min_len),
-            log_max_wid=float(args.log_max_wid),
-            min_lw=float(args.min_lw),
-            min_elong=float(args.min_elong),
-            max_compact=float(args.max_compact),
-            overlap_ratio=float(args.overlap_ratio),
-            do_straighten=bool(args.straighten),
-            show_progress=(not args.no_progress),
-        )
-
-        print("\n[OK] Workflow complete")
-        print(f"  NAIP : {naip_out}")
-        print(f"  SAM  : {sam_out}")
-        print(f"  POST : {Path(args.post_out_dir).resolve()}")
+        print(f"\n[{result['status'].upper()}] Workflow {result['status']}")
+        print(f"  Output   : {args.output.expanduser().resolve()}")
+        print(f"  Manifest : {args.output.expanduser().resolve() / 'workflow_manifest.json'}")
+        if result.get("outputs"):
+            print(f"  Polygons : {result['outputs']['refined_log_polygons_shp']}")
+            print(f"  Centerlines: {result['outputs']['refined_centerlines_shp']}")
+            print(f"  Reports  : {result['outputs']['cwd_reports']}")
+        elif result.get("status") == "complete_no_sam_log_candidates":
+            print("  SAM selected no log polygons; CNN training was skipped.")
         return 0
 
     p.error("Unknown command")
