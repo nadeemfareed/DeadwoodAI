@@ -68,6 +68,16 @@ deadwoodai doctor
 
 The SAM checkpoint is several gigabytes and is stored outside the repository. The workflow needs a georeferenced projected GeoTIFF with metre units and at least three 8-bit bands. CNN training and prediction use the RGB bands identified by the raster color interpretation, or the first three bands when RGB interpretations are absent.
 
+### QGIS plugin
+
+A lightweight QGIS plugin is provided in [`qgis_plugin`](qgis_plugin/). It launches the same complete workflow in a separate DeadwoodAI Python environment and can load the final polygon and centerline layers into the QGIS project. Build its installable ZIP from the repository root with:
+
+```bash
+python scripts/build_qgis_plugin.py --output-dir dist
+```
+
+In QGIS, install the ZIP through **Plugins → Manage and Install Plugins → Install from ZIP**. See [`qgis_plugin/README.md`](qgis_plugin/README.md) for requirements and setup.
+
 ## Run the complete workflow
 
 Run one command per orthomosaic. The output directory must be new or empty; existing results are never overwritten.

@@ -1,0 +1,21 @@
+[general]
+name=DeadwoodAI Workflow
+qgisMinimumVersion=3.30
+qgisMaximumVersion=4.99
+description=Run the automated DeadwoodAI coarse woody debris mapping workflow on a georeferenced orthomosaic.
+version=0.1.0
+author=Nadeem Fareed
+email=
+about=Launches the existing DeadwoodAI workflow from QGIS and can load final polygon and centerline layers. Requires DeadwoodAI, its SAM and PyTorch dependencies, and a downloaded SAM checkpoint in a separate Python environment selected in the dialog. Licensed under GPL-3.0-only.
+category=Raster
+license=GPL-3.0-only
+icon=icon.svg
+homepage=https://github.com/nadeemfareed/DeadwoodAI
+tracker=https://github.com/nadeemfareed/DeadwoodAI/issues
+repository=https://github.com/nadeemfareed/DeadwoodAI
+tags=deadwood,coarse woody debris,UAS,orthomosaic,remote sensing
+experimental=False
+deprecated=False
+hasProcessingProvider=False
+server=False
+plugin_dependencies=
