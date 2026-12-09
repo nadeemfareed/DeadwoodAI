@@ -26,6 +26,10 @@ The same metadata are in [CITATION.cff](CITATION.cff), which GitHub uses to prov
 
 The public repository includes the software and a small illustrative processing figure. Study orthomosaics, SAM annotations, trained weights, and full-resolution outputs are not included. Provide your own input imagery; the workflow downloads the pretrained SAM checkpoint on first use.
 
+## Test imagery
+
+Public UAS imagery for test cases can be discovered and downloaded from [OpenAerialMap](https://map.openaerialmap.org/#/-122.4151611328125,40.24179856487036,7). Coverage, image resolution, and available metadata vary by location. For the workflow, use a georeferenced orthomosaic that meets the input requirements below.
+
 ## Install
 
 Create the reference environment:
