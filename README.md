@@ -69,22 +69,10 @@ The SAM checkpoint is several gigabytes and is stored outside the repository. Th
 Run one command per orthomosaic. The output directory must be new or empty; existing results are never overwritten.
 
 ```bash
-deadwoodai workflow --input path/to/orthomosaic_rgb.tif --output results/site_01 --device auto
+deadwoodai workflow --input path/to/orthomosaic_rgb.tif --output results/site_01
 ```
 
-```mermaid
-flowchart LR
-    A[UAS image] --> B[SAM masks]
-    B --> C[GIS-selected log labels]
-    A --> D[Image tiles]
-    C --> E[Pixel-label tiles]
-    D --> E
-    E --> F[Train U-Net]
-    F --> G[Full-image wood probabilities]
-    G --> H[Candidate polygons]
-    H --> I[GIS refinement]
-    I --> J[Log polygons, centerlines, CWD reports]
-```
+![Static portrait diagram of the DeadwoodAI processing workflow](docs/images/deadwoodai_workflow.png)
 
 The command processes the **full image extent** in tiles and runs these stages without a user-authored scene manifest:
 
