@@ -1,5 +1,6 @@
 """The public local workflow connects SAM labels to end-to-end CWD outputs."""
 import json
+from pathlib import Path
 
 import geopandas as gpd
 import numpy as np
@@ -61,6 +62,7 @@ def test_single_workflow_builds_labels_trains_and_exports_products(tmp_path, mon
     assert (output / "cnn" / "training" / "labels" / "site_sam_pseudo" / "labels.tif").is_file()
     assert (output / "cnn" / "training" / "model" / "last_model.pt").is_file()
     assert (output / "cnn" / "wood_probability.tif").is_file()
+    assert (output / "cnn" / "cnn_candidates.gpkg").is_file()
     assert (output / "outputs" / "raw" / "sam_cnn_candidates.gpkg").is_file()
     assert (output / "outputs" / "raw" / "sam_cnn_candidates.shp").is_file()
     assert (output / "outputs" / "refined" / "logs_merged_straightened.shp").is_file()
@@ -74,6 +76,19 @@ def test_single_workflow_builds_labels_trains_and_exports_products(tmp_path, mon
     combined = gpd.read_file(output / "outputs" / "raw" / "sam_cnn_candidates.gpkg")
     assert set(combined["source"]) <= {"SAM", "CNN"}
     assert "SAM" in set(combined["source"])
+    assert result["sam"]["raw_candidate_count"] > 0
+    assert result["sam"]["selected_log_count"] > 0
+    assert result["cnn"]["raw_candidate_count"] >= 0
+    assert result["refinement"]["enabled"] is True
+    if result["cnn"]["raw_candidate_count"]:
+        assert (output / "cnn" / "cnn_candidates.shp").is_file()
+        raw_shp = gpd.read_file(output / "cnn" / "cnn_candidates.shp")
+        assert "cand_id" in raw_shp.columns
+        assert "source" in raw_shp.columns
+        assert (output / "cnn" / "refined" / "logs_only.shp").is_file()
+        assert (output / "cnn" / "refined" / "logs_merged_straightened.shp").is_file()
+        refined_cnn = gpd.read_file(output / "cnn" / "refined" / "logs_merged_straightened.shp")
+        assert set(refined_cnn["source"]) <= {"CNN"}
 
 
 def test_workflow_cli_replaces_manual_scene_manifest(tmp_path):
@@ -87,3 +102,82 @@ def test_workflow_cli_replaces_manual_scene_manifest(tmp_path):
     assert args.tile_size == 128
     assert args.max_tiles == 2000
     assert args.boundary_guard_m is None
+    assert args.skip_refinement is False
+    args = build_parser().parse_args([
+        "workflow", "--input", "site.tif", "--output", str(tmp_path / "raw-only"),
+        "--skip-refinement",
+    ])
+    assert args.skip_refinement is True
+
+
+def test_workflow_skip_refinement_keeps_raw_model_outputs(tmp_path, monkeypatch):
+    pytest.importorskip("torch")
+    from deadwoodai import pipeline
+    from deadwoodai.learning import labels, run, vectorize
+    from deadwoodai.workflow import run_workflow
+
+    image_path = tmp_path / "site.tif"
+    with rasterio.open(
+        image_path, "w", driver="GTiff", width=32, height=32, count=3,
+        dtype="uint8", crs="EPSG:32612", transform=from_origin(300000, 5000007, .05, .05),
+    ) as destination:
+        destination.write(np.full((3, 32, 32), 50, dtype=np.uint8))
+
+    log = box(300000.4, 5000005.0, 300002.0, 5000005.3)
+
+    def fake_sam(input_image, out_dir, **kwargs):
+        segmentation = out_dir / "segmentation"
+        post = out_dir / "deadwood"
+        segmentation.mkdir(parents=True)
+        post.mkdir(parents=True)
+        raw = segmentation / "sam_candidates.gpkg"
+        _write_vectors(raw, [log])
+        for name in ("logs_only.shp", "logs_merged_straightened.shp"):
+            gpd.GeoDataFrame({"geometry": [log]}, crs="EPSG:32612").to_file(
+                post / name, driver="ESRI Shapefile", index=False
+            )
+        return {"sam_output": str(raw), "post_output_dir": str(post)}
+
+    def fake_prepare(manifest, out_dir, **kwargs):
+        out_dir.mkdir(parents=True, exist_ok=True)
+        dataset = out_dir / "dataset.json"
+        dataset.write_text("{}", encoding="utf-8")
+        return dataset
+
+    def fake_train(dataset, model_dir, **kwargs):
+        model_dir.mkdir(parents=True, exist_ok=True)
+        checkpoint = model_dir / "last_model.pt"
+        checkpoint.write_bytes(b"checkpoint")
+        return checkpoint
+
+    def fake_predict(image, checkpoint, output, **kwargs):
+        Path(output).parent.mkdir(parents=True, exist_ok=True)
+        Path(output).write_bytes(b"probability")
+
+    def fake_vectorize(probability, output, **kwargs):
+        gpd.GeoDataFrame(
+            {"candidate_id": [1], "source": ["CNN"], "geometry": [log]},
+            crs="EPSG:32612",
+        ).to_file(output, layer="cnn_candidates", driver="GPKG", index=False)
+        return {"candidate_components": 1}
+
+    def refinement_must_not_run(*args, **kwargs):
+        raise AssertionError("GIS refinement was called despite refine_outputs=False")
+
+    monkeypatch.setattr(pipeline, "predict", fake_sam)
+    monkeypatch.setattr(labels, "prepare_labels", fake_prepare)
+    monkeypatch.setattr(run, "train", fake_train)
+    monkeypatch.setattr(run, "predict", fake_predict)
+    monkeypatch.setattr(vectorize, "vectorize_probability", fake_vectorize)
+    monkeypatch.setattr("deadwoodai.post.postprocess_pipeline.run_pipeline", refinement_must_not_run)
+
+    output = tmp_path / "raw-only"
+    result = run_workflow(image_path, output, device="cpu", refine_outputs=False)
+
+    assert result["status"] == "complete"
+    assert result["refinement"]["enabled"] is False
+    assert (output / "cnn" / "cnn_candidates.gpkg").is_file()
+    assert (output / "cnn" / "cnn_candidates.shp").is_file()
+    assert (output / "outputs" / "raw" / "sam_cnn_candidates.gpkg").is_file()
+    assert not (output / "cnn" / "refined").exists()
+    assert not (output / "outputs" / "refined").exists()

@@ -2,12 +2,9 @@ from __future__ import annotations
 
 import argparse
 from pathlib import Path
-from typing import Optional
 
-from deadwoodai.sam.profiles import get_sam_profile
 from deadwoodai.post.profiles import get_post_profile
-
-
+from deadwoodai.sam.profiles import get_sam_profile
 
 def build_parser() -> argparse.ArgumentParser:
     sam_defaults = get_sam_profile()
@@ -415,6 +412,13 @@ def build_parser() -> argparse.ArgumentParser:
                     help="Weight for automatically generated provisional background pixels")
     wf.add_argument("--threshold", type=float, default=0.5)
     wf.add_argument("--min-area-m2", type=float, default=0.1)
+    wf.add_argument(
+        "--skip-refinement", action="store_true",
+        help=(
+            "Keep raw CNN/combined polygons but skip their GIS refinement and reports. "
+            "SAM log selection still runs to create CNN training labels."
+        ),
+    )
     wf.add_argument("--seed", type=int, default=27)
     wf.add_argument("--grid-cell-m", type=float, default=10.0)
     wf.add_argument("--no-ripley", action="store_true",
@@ -430,7 +434,7 @@ def _parse_percentiles(text: str) -> tuple[float, float]:
     return float(parts[0]), float(parts[1])
 
 
-def _resolve_tif_or_state(in_tif: Optional[str]) -> Path:
+def _resolve_tif_or_state(in_tif: str | None) -> Path:
     if in_tif:
         p = Path(in_tif).expanduser().resolve()
         if not p.exists():
@@ -598,11 +602,11 @@ def main() -> int:
     if args.cmd == "sam-model":
         from deadwoodai.models import (
             download_model,
+            export_model,
             get_model_path,
+            import_model,
             model_status,
             verify_model,
-            export_model,
-            import_model,
         )
 
         if args.model_cmd == "download":
@@ -756,9 +760,9 @@ def main() -> int:
     if args.cmd == "acquire-naip":
         from deadwoodai.acquire.naip_download import (
             configure_warnings,
+            download_naip_to_acquire,
             read_aoi_any,
             list_naip_availability,
-            download_naip_to_acquire,
         )
 
         quiet = not args.no_quiet_warnings
@@ -891,14 +895,22 @@ def main() -> int:
             pseudo_weight=args.pseudo_weight, background_weight=args.background_weight,
             threshold=args.threshold, min_area_m2=args.min_area_m2, seed=args.seed,
             grid_cell_m=args.grid_cell_m, ripley=not args.no_ripley,
+            refine_outputs=not args.skip_refinement,
         )
         print(f"\n[{result['status'].upper()}] Workflow {result['status']}")
         print(f"  Output   : {args.output.expanduser().resolve()}")
         print(f"  Manifest : {args.output.expanduser().resolve() / 'workflow_manifest.json'}")
         if result.get("outputs"):
-            print(f"  Polygons : {result['outputs']['refined_log_polygons_shp']}")
-            print(f"  Centerlines: {result['outputs']['refined_centerlines_shp']}")
-            print(f"  Reports  : {result['outputs']['cwd_reports']}")
+            outputs = result["outputs"]
+            print(f"  CNN raw polygons: {outputs['cnn_raw_candidate_polygons_gpkg']}")
+            if outputs.get("cnn_refined_log_polygons"):
+                print(f"  CNN refined polygons: {outputs['cnn_refined_log_polygons']}")
+            if outputs.get("refined_log_polygons_shp"):
+                print(f"  Combined refined polygons: {outputs['refined_log_polygons_shp']}")
+            if outputs.get("cwd_reports"):
+                print(f"  Reports: {outputs['cwd_reports']}")
+            if result.get("refinement", {}).get("enabled") is False:
+                print("  GIS refinement: skipped (raw candidate polygons retained)")
         elif result.get("status") == "complete_no_sam_log_candidates":
             print("  SAM selected no log polygons; CNN training was skipped.")
         return 0

@@ -93,8 +93,10 @@ The command processes the **full image extent** in tiles and runs these stages w
 1. SAM segmentation and GIS selection of log-shaped polygons.
 2. Rasterization of the selected SAM polygons into sparse pseudo-labels on the same image grid. An interior inset marks wood; a guarded exterior ring supplies provisional background labels.
 3. Training of a three-band U-Net on the same imagery, followed by full-image tiled prediction.
-4. Conversion of the CNN probability raster to polygons and export of unrefined SAM and CNN candidates together with a `source` attribute.
-5. GIS geometry refinement, centerline extraction, and deadwood/CWD summaries.
+4. Conversion of the CNN probability raster to polygons. CNN polygons are retained separately before refinement; SAM and CNN candidates are also exported together for comparison.
+5. Separate GIS refinement of CNN candidates, plus a combined SAM–CNN refinement product, with selected polygons, refined polygons, centerlines, and summaries.
+
+The SAM and CNN layers remain separate throughout the run. The CNN predicts over the full image and can detect objects beyond the SAM pseudo-label polygons used for training.
 
 The model uses 128-pixel training tiles, at most 2,000 labeled tiles, 20 epochs, batch size 4, AdamW, and generalized cross-entropy by default. Defaults can be changed with `deadwoodai workflow --help`.
 
@@ -103,17 +105,25 @@ The model uses 128-pixel training tiles, at most 2,000 labeled tiles, 20 epochs,
 ```text
 results/site_01/
 ├── sam/
-│   ├── segmentation/sam_candidates.gpkg
-│   └── deadwood/logs_merged_straightened.shp
+│   ├── segmentation/sam_candidates.gpkg        # raw SAM masks
+│   └── deadwood/
+│       ├── logs_only.shp                       # selected SAM log candidates
+│       ├── logs_merged_straightened.shp        # refined SAM polygons
+│       └── logs_centerlines.shp
 ├── cnn/
 │   ├── training/labels/<scene>/labels.tif
 │   ├── training/model/last_model.pt
 │   ├── wood_probability.tif
-│   └── cnn_candidates.gpkg
-├── outputs/
-│   ├── raw/sam_cnn_candidates.gpkg   # unrefined; source = SAM or CNN
-│   ├── raw/sam_cnn_candidates.shp
+│   ├── cnn_candidates.gpkg                     # raw CNN polygons (source = CNN)
+│   ├── cnn_candidates.shp                      # same raw detections as SHP
 │   └── refined/
+│       ├── logs_only.shp                       # CNN polygons retained by GIS selection
+│       ├── logs_merged_straightened.shp        # refined CNN polygons
+│       └── logs_centerlines.shp
+├── outputs/
+│   ├── raw/sam_cnn_candidates.gpkg             # combined raw candidates; source = SAM or CNN
+│   ├── raw/sam_cnn_candidates.shp
+│   └── refined/                                # combined SAM–CNN product
 │       ├── logs_merged_straightened.shp
 │       └── logs_centerlines.shp
 ├── reports/
@@ -122,7 +132,15 @@ results/site_01/
 └── workflow_manifest.json
 ```
 
-The refined folder also contains the intermediate GIS layers. Reports include per-feature size and shape summaries plus spatial CWD indicators and 10 m density grids. Shapefile attribute names are subject to the ESRI 10-character limit; the combined raw GeoPackage retains longer field names.
+The `cnn/refined` and `outputs/refined` folders retain intermediate GIS layers, including junction parts, generalized candidates, and selected polygons. Use the separate `sam` and `cnn` folders to compare model outputs; the `outputs` folder contains their combined candidates and combined refined product. Reports include per-feature size and shape summaries plus spatial CWD indicators and 10 m density grids. Shapefile attribute names are subject to the ESRI 10-character limit; GeoPackages retain longer field names.
+
+For applications that need the unrefined CNN polygons only, retain `cnn/cnn_candidates.gpkg` and skip downstream CNN/combined GIS refinement and reports:
+
+```bash
+deadwoodai workflow --input path/to/orthomosaic_rgb.tif --output results/site_01 --skip-refinement
+```
+
+SAM log selection still runs in this mode because its polygons are used to create the CNN training labels. The raw CNN and combined candidate vectors remain available; the selected/refined CNN and combined products are not created.
 
 `workflow_manifest.json` records the inputs, selected label source, settings, output locations, and completion status. If SAM finds no selected logs, the manifest records the condition and the CNN stage is skipped.
 

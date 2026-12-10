@@ -202,6 +202,7 @@ def vectorize_probability(
                 "geometry": "MultiPolygon",
                 "properties": [
                     ("candidate_id", "int"),
+                    ("source", "str"),
                     ("area_m2", "float"),
                     ("length_m", "float"),
                     ("width_m", "float"),
@@ -245,6 +246,7 @@ def vectorize_probability(
                             "geometry": mapping(multipolygon),
                             "properties": {
                                 "candidate_id": int(candidate_id),
+                                "source": "CNN",
                                 "area_m2": area_m2,
                                 "length_m": length_m,
                                 "width_m": width_m,

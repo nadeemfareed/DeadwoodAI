@@ -113,6 +113,28 @@ def _write_zero_reports(report_dir: Path) -> None:
     )
 
 
+def _run_geometry_refinement(in_path: Path, out_dir: Path, reference_raster: Path, profile: dict) -> None:
+    """Run the versioned GIS selection/refinement profile on one model's polygons."""
+    from deadwoodai.post.postprocess_pipeline import run_pipeline
+
+    run_pipeline(
+        in_path=in_path, out_dir=out_dir,
+        rect_fill_min=profile["rect_fill_min"],
+        box_max_elong=profile["box_max_elong"], box_min_area=profile["box_min_area"],
+        max_area=profile["max_area"], max_wid=profile["max_wid"],
+        max_len=profile["max_len"], min_area=profile["min_area"],
+        min_len=profile["min_len"], log_max_wid=profile["log_max_wid"],
+        min_lw=profile["min_lw"], min_elong=profile["min_elong"],
+        max_compact=profile["max_compact"], overlap_ratio=profile["overlap_ratio"],
+        do_straighten=True, show_progress=True,
+        junction_split={
+            "raster": reference_raster, "continuation_angle": 25.0,
+            "bend_angle": 35.0, "min_arm_widths": 1.5,
+            "lookahead_m": 0.5, "min_spur_m": 0.2,
+        },
+    )
+
+
 def run_workflow(
     input_image,
     output_dir,
@@ -129,6 +151,7 @@ def run_workflow(
     background_weight=0.5,
     threshold=0.5,
     min_area_m2=0.1,
+    refine_outputs=True,
     seed=27,
     grid_cell_m=10.0,
     ripley=True,
@@ -137,7 +160,10 @@ def run_workflow(
 
     SAM-derived labels are pseudo-labels. This workflow deliberately does not
     report validation metrics; independent reviewed labels are required for
-    accuracy assessment.
+    accuracy assessment. CNN probability polygons are always retained before
+    GIS refinement. Set ``refine_outputs=False`` to skip downstream selection,
+    merging, straightening, and CWD reporting; SAM's log selection still runs
+    because its polygons provide the CNN training labels.
     """
     input_image = Path(input_image).expanduser().resolve()
     output_dir = Path(output_dir).expanduser().resolve()
@@ -189,12 +215,21 @@ def run_workflow(
         sam_vector = Path(sam_result["post_output_dir"]) / "logs_merged_straightened.shp"
         if _feature_count(sam_vector) == 0:
             sam_vector = sam_vector.with_name("logs_merged.shp")
-        selected_sam_logs = _feature_count(sam_vector)
+        sam_post_dir = Path(sam_result["post_output_dir"])
+        sam_selected_vector = sam_post_dir / "logs_only.shp"
+        if _feature_count(sam_selected_vector) == 0:
+            sam_selected_vector = sam_vector
+        selected_sam_logs = _feature_count(sam_selected_vector)
         raw_sam = Path(sam_result["sam_output"])
         raw_sam_count = _feature_count(raw_sam)
         state["sam"] = {
             "raw_candidate_vector": str(raw_sam), "raw_candidate_count": raw_sam_count,
-            "selected_log_vector": str(sam_vector), "selected_log_count": selected_sam_logs,
+            "selected_log_vector": str(sam_selected_vector),
+            "selected_log_count": selected_sam_logs,
+            "refined_polygon_vector": str(sam_vector),
+            "refined_polygon_count": _feature_count(sam_vector),
+            "centerline_vector": str(sam_post_dir / "logs_centerlines.shp"),
+            "centerline_count": _feature_count(sam_post_dir / "logs_centerlines.shp"),
         }
         if selected_sam_logs == 0:
             state.update(
@@ -206,7 +241,8 @@ def run_workflow(
             return state
 
         from deadwoodai.learning.labels import prepare_labels
-        from deadwoodai.learning.run import predict as predict_cnn, train
+        from deadwoodai.learning.run import predict as predict_cnn
+        from deadwoodai.learning.run import train
         from deadwoodai.learning.vectorize import vectorize_probability
 
         training_dir = output_dir / "cnn" / "training"
@@ -249,14 +285,27 @@ def run_workflow(
         candidate_path = output_dir / "cnn" / "cnn_candidates.gpkg"
         state.update(stage="cnn_vectorization", cnn_candidate_vector=str(candidate_path))
         _write_manifest(manifest_path, state)
-        vectorization = vectorize_probability(
+        vectorize_probability(
             probability_path, candidate_path, threshold=threshold,
             min_area_m2=min_area_m2,
         )
+        cnn_candidate_count = _feature_count(candidate_path)
+        candidate_shapefile = candidate_path.with_suffix(".shp")
+        if cnn_candidate_count:
+            import geopandas as gpd
+
+            cnn_candidates = gpd.read_file(candidate_path)
+            shapefile_candidates = cnn_candidates.rename(columns={"candidate_id": "cand_id"})
+            shapefile_candidates.to_file(
+                candidate_shapefile, driver="ESRI Shapefile", index=False
+            )
         state["cnn"] = {
             "checkpoint": str(checkpoint), "probability_raster": str(probability_path),
+            "raw_candidate_vector": str(candidate_path),
+            "raw_candidate_shapefile": str(candidate_shapefile) if cnn_candidate_count else None,
             "candidate_vector": str(candidate_path),
-            "candidate_count": int(vectorization["candidate_components"]),
+            "candidate_count": int(cnn_candidate_count),
+            "raw_candidate_count": int(cnn_candidate_count),
             "training_labels": str(dataset_path.parent),
             "training_manifest": str(model_dir / "training_manifest.json"),
         }
@@ -283,30 +332,66 @@ def run_workflow(
             "cnn_feature_count": int((combined["source"] == "CNN").sum()),
         }
 
+        base_outputs = {
+            "sam_raw_candidate_vector": str(raw_sam),
+            "sam_selected_log_polygons": str(sam_selected_vector),
+            "sam_refined_log_polygons": str(sam_vector),
+            "sam_centerlines": str(sam_post_dir / "logs_centerlines.shp"),
+            "cnn_raw_candidate_polygons_gpkg": str(candidate_path),
+            "cnn_raw_candidate_polygons_shp": str(candidate_shapefile) if cnn_candidate_count else None,
+            "cnn_wood_probability_raster": str(probability_path),
+            "combined_unrefined_candidates_gpkg": str(combined_gpkg),
+            "combined_unrefined_candidates_shp": str(combined_shp),
+        }
+
+        if not refine_outputs:
+            state.update(
+                status="complete", stage="complete_refinement_skipped",
+                refinement={
+                    "enabled": False,
+                    "note": "CNN and combined outputs are retained before GIS refinement. "
+                    "SAM log selection remains enabled to create CNN pseudo-labels.",
+                },
+                outputs=base_outputs,
+            )
+            _write_manifest(manifest_path, state)
+            return state
+
         from deadwoodai.post.profiles import get_post_profile
-        from deadwoodai.post.postprocess_pipeline import run_pipeline
+
+        profile = get_post_profile()
+        cnn_refined_dir = output_dir / "cnn" / "refined"
+        state.update(
+            stage="cnn_geometry_refinement",
+            cnn_refined_products=str(cnn_refined_dir),
+        )
+        _write_manifest(manifest_path, state)
+        if cnn_candidate_count:
+            _run_geometry_refinement(candidate_path, cnn_refined_dir, input_image, profile)
+            cnn_selected_vector = cnn_refined_dir / "logs_only.shp"
+            cnn_refined_vector = cnn_refined_dir / "logs_merged_straightened.shp"
+            cnn_centerlines = cnn_refined_dir / "logs_centerlines.shp"
+            state["cnn"].update({
+                "selected_log_vector": str(cnn_selected_vector),
+                "selected_log_count": _feature_count(cnn_selected_vector),
+                "refined_polygon_vector": str(cnn_refined_vector),
+                "refined_polygon_count": _feature_count(cnn_refined_vector),
+                "centerline_vector": str(cnn_centerlines),
+                "centerline_count": _feature_count(cnn_centerlines),
+            })
+        else:
+            state["cnn"].update({
+                "selected_log_vector": None, "selected_log_count": 0,
+                "refined_polygon_vector": None, "refined_polygon_count": 0,
+                "centerline_vector": None, "centerline_count": 0,
+                "refinement_note": "No CNN candidate polygons were generated.",
+            })
 
         final_dir = output_dir / "outputs" / "refined"
         final_dir.mkdir(parents=True)
-        profile = get_post_profile()
         state.update(stage="gis_geometry_refinement", final_products=str(final_dir))
         _write_manifest(manifest_path, state)
-        run_pipeline(
-            in_path=combined_gpkg, out_dir=final_dir,
-            rect_fill_min=profile["rect_fill_min"],
-            box_max_elong=profile["box_max_elong"], box_min_area=profile["box_min_area"],
-            max_area=profile["max_area"], max_wid=profile["max_wid"],
-            max_len=profile["max_len"], min_area=profile["min_area"],
-            min_len=profile["min_len"], log_max_wid=profile["log_max_wid"],
-            min_lw=profile["min_lw"], min_elong=profile["min_elong"],
-            max_compact=profile["max_compact"], overlap_ratio=profile["overlap_ratio"],
-            do_straighten=True, show_progress=True,
-            junction_split={
-                "raster": input_image, "continuation_angle": 25.0,
-                "bend_angle": 35.0, "min_arm_widths": 1.5,
-                "lookahead_m": 0.5, "min_spur_m": 0.2,
-            },
-        )
+        _run_geometry_refinement(combined_gpkg, final_dir, input_image, profile)
 
         report_dir = output_dir / "reports"
         state.update(stage="deadwood_and_cwd_reporting", reports=str(report_dir))
@@ -316,8 +401,8 @@ def run_workflow(
         final_merged = final_dir / "logs_merged.shp"
         final_count = _feature_count(final_polygons)
         if final_count:
-            from deadwoodai.post.stats_and_viz import run_stats
             from deadwoodai.post.cwd_indicators import run as run_cwd
+            from deadwoodai.post.stats_and_viz import run_stats
 
             run_stats(final_dir, report_dir=report_dir / "deadwood", compare=True)
             run_cwd(final_merged, final_polygons, final_lines,
@@ -329,6 +414,11 @@ def run_workflow(
         state.update(
             status="complete", stage="complete",
             outputs={
+                **base_outputs,
+                "cnn_selected_log_polygons": str(cnn_refined_dir / "logs_only.shp") if cnn_candidate_count else None,
+                "cnn_refined_log_polygons": str(cnn_refined_dir / "logs_merged_straightened.shp") if cnn_candidate_count else None,
+                "cnn_refined_centerlines": str(cnn_refined_dir / "logs_centerlines.shp") if cnn_candidate_count else None,
+                "cnn_refined_stage_directory": str(cnn_refined_dir) if cnn_candidate_count else None,
                 "training_label_raster": str(dataset_path.parent / scene_id / "labels.tif"),
                 "training_dataset_manifest": str(dataset_path),
                 "model_checkpoint": str(checkpoint),
@@ -339,6 +429,12 @@ def run_workflow(
                 "refined_centerlines_shp": str(final_lines),
                 "deadwood_reports": str(report_dir / "deadwood"),
                 "cwd_reports": str(report_dir / "cwd_indicators"),
+            },
+            refinement={
+                "enabled": True,
+                "cnn_refinement_directory": str(cnn_refined_dir) if cnn_candidate_count else None,
+                "combined_refinement_directory": str(final_dir),
+                "sam_log_selection_remains_separate": True,
             },
             refined_polygon_count=final_count,
             centerline_count=_feature_count(final_lines),

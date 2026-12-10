@@ -47,6 +47,7 @@ def test_vectorizes_probability_with_study_defaults_and_preserves_grid(tmp_path)
         assert len(candidates) == 1
         feature = next(iter(candidates))
         assert feature["properties"]["candidate_id"] == 2
+        assert feature["properties"]["source"] == "CNN"
         assert feature["properties"]["area_m2"] == pytest.approx(0.16)
         assert feature["properties"]["length_m"] == pytest.approx(0.4)
         assert feature["properties"]["width_m"] == pytest.approx(0.4)
