@@ -70,7 +70,7 @@ The SAM checkpoint is several gigabytes and is stored outside the repository. Th
 
 ### QGIS plugin
 
-A lightweight QGIS plugin is provided in [`qgis_plugin`](qgis_plugin/). It launches the same complete workflow in a separate DeadwoodAI Python environment and can load the final polygon and centerline layers into the QGIS project. Build its installable ZIP from the repository root with:
+A lightweight QGIS plugin is provided in [`qgis_plugin`](qgis_plugin/). It launches the same complete workflow in a separate DeadwoodAI Python environment and, when complete, loads the source orthomosaic and available SAM/CNN training and result layers into the QGIS project. Build its installable ZIP from the repository root with:
 
 ```bash
 python scripts/build_qgis_plugin.py --output-dir dist

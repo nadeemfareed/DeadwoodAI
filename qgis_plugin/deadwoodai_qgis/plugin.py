@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 import re
 from pathlib import Path
@@ -22,7 +23,7 @@ from qgis.PyQt.QtWidgets import (
     QPushButton,
     QVBoxLayout,
 )
-from qgis.core import QgsProject, QgsVectorLayer
+from qgis.core import QgsProject, QgsRasterLayer, QgsVectorLayer
 
 
 def _qt_enum(owner, scoped_name, member, legacy_name):
@@ -84,6 +85,7 @@ class WorkflowDialog(QDialog):
         self.process.setProcessChannelMode(PROCESS_MERGED_CHANNELS)
         self.process.readyReadStandardOutput.connect(self._read_output)
         self.process.finished.connect(self._finished)
+        self._input_path = None
         self._output_path = None
 
         self.setWindowTitle("DeadwoodAI Workflow")
@@ -107,7 +109,9 @@ class WorkflowDialog(QDialog):
 
         self.device_combo = QComboBox()
         self.device_combo.addItems(["auto", "cuda", "cpu"])
-        self.load_layers = QCheckBox("Load final polygons and centerlines into QGIS")
+        self.load_layers = QCheckBox(
+            "Load source imagery and workflow layers into QGIS on completion"
+        )
         self.load_layers.setChecked(True)
 
         self.log = QPlainTextEdit()
@@ -122,7 +126,7 @@ class WorkflowDialog(QDialog):
         )
         self.status.setWordWrap(True)
 
-        self.run_button = QPushButton("Run workflow")
+        self.run_button = QPushButton("Run processing and analysis")
         self.cancel_button = QPushButton("Cancel")
         self.cancel_button.setEnabled(False)
         self.close_button = QPushButton("Close")
@@ -230,6 +234,7 @@ class WorkflowDialog(QDialog):
             )
             return
 
+        self._input_path = image
         self._output_path = output
         self.output_edit.setText(str(output))
 
@@ -337,23 +342,135 @@ class WorkflowDialog(QDialog):
             return
 
         self.progress.setValue(100)
-        self.status.setText("Workflow complete.")
         if self.load_layers.isChecked() and self._output_path is not None:
-            self._load_final_layers(self._output_path)
+            loaded = self._load_result_layers(self._input_path, self._output_path)
+            self.status.setText(
+                f"Processing and analysis complete. Added {loaded} layers to QGIS."
+            )
+        else:
+            self.status.setText("Processing and analysis complete.")
 
-    def _load_final_layers(self, output):
-        for relpath, label in (
-            (Path("outputs/refined/logs_merged_straightened.shp"), "DeadwoodAI refined polygons"),
-            (Path("outputs/refined/logs_centerlines.shp"), "DeadwoodAI centerlines"),
-        ):
-            path = output / relpath
-            if not path.exists():
+    @staticmethod
+    def _manifest_path(value, output):
+        path = Path(value).expanduser()
+        if not path.is_absolute():
+            path = output / path
+        return path
+
+    @staticmethod
+    def _find_loaded_layer(path):
+        candidate = str(path.resolve()).casefold()
+        for existing in QgsProject.instance().mapLayers().values():
+            source = existing.source().split("|")[0]
+            try:
+                if str(Path(source).resolve()).casefold() == candidate:
+                    return existing
+            except (OSError, ValueError):
                 continue
-            layer = QgsVectorLayer(str(path), label, "ogr")
+        return None
+
+    def _load_result_layers(self, input_image, output):
+        """Load source imagery and useful workflow products into the open project."""
+        project = QgsProject.instance()
+        layer_specs = []
+        if input_image is not None:
+            input_image = Path(input_image)
+            layer_specs.append(
+                (input_image, "raster", f"Input imagery — {input_image.stem}")
+            )
+
+        manifest_path = output / "workflow_manifest.json"
+        if manifest_path.is_file():
+            try:
+                manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError) as exc:
+                self.log.appendPlainText(f"Could not read workflow manifest: {exc}")
+                manifest = {}
+        else:
+            manifest = {}
+
+        sam = manifest.get("sam", {})
+        cnn = manifest.get("cnn", {})
+        raw = manifest.get("raw_combined", {})
+        outputs = manifest.get("outputs", {})
+        for value, kind, label in (
+            (sam.get("selected_log_vector"), "vector", "SAM-selected log labels"),
+            (outputs.get("training_label_raster"), "raster", "CNN training labels"),
+            (
+                cnn.get("probability_raster") or outputs.get("wood_probability_raster"),
+                "raster",
+                "CNN wood probability",
+            ),
+            (
+                raw.get("vector_gpkg")
+                or outputs.get("unrefined_combined_candidates_gpkg"),
+                "vector",
+                "Raw SAM + CNN candidates",
+            ),
+            (outputs.get("refined_log_polygons_shp"), "vector", "Refined deadwood polygons"),
+            (outputs.get("refined_centerlines_shp"), "vector", "Deadwood centerlines"),
+        ):
+            if value:
+                layer_specs.append((self._manifest_path(value, output), kind, label))
+
+        # Support completed/partial runs whose manifest lacks output keys.
+        fallbacks = (
+            (Path("cnn/training/labels"), "raster", "CNN training labels"),
+            (Path("cnn/wood_probability.tif"), "raster", "CNN wood probability"),
+            (Path("outputs/raw/sam_cnn_candidates.gpkg"), "vector", "Raw SAM + CNN candidates"),
+            (Path("outputs/refined/logs_merged_straightened.shp"), "vector", "Refined deadwood polygons"),
+            (Path("outputs/refined/logs_centerlines.shp"), "vector", "Deadwood centerlines"),
+        )
+        known_paths = {str(path.resolve()).casefold() for path, _, _ in layer_specs}
+        for relpath, kind, label in fallbacks:
+            if relpath.name == "labels":
+                labels_dir = output / relpath
+                if labels_dir.is_dir():
+                    for label_raster in sorted(labels_dir.glob("*/labels.tif")):
+                        if str(label_raster.resolve()).casefold() not in known_paths:
+                            layer_specs.append((label_raster, kind, label))
+                continue
+            path = output / relpath
+            if path.is_file() and str(path.resolve()).casefold() not in known_paths:
+                layer_specs.append((path, kind, label))
+
+        loaded = 0
+        source_raster_layer = None
+        for path, kind, label in layer_specs:
+            if not path.is_file():
+                continue
+            existing_layer = self._find_loaded_layer(path)
+            if existing_layer is not None:
+                self.log.appendPlainText(f"Already in QGIS: {path.name}")
+                if (
+                    input_image is not None
+                    and str(path.resolve()).casefold()
+                    == str(input_image.resolve()).casefold()
+                ):
+                    source_raster_layer = existing_layer
+                continue
+            if kind == "raster":
+                layer = QgsRasterLayer(str(path), label, "gdal")
+            else:
+                layer = QgsVectorLayer(str(path), label, "ogr")
             if layer.isValid():
-                QgsProject.instance().addMapLayer(layer)
+                project.addMapLayer(layer)
+                loaded += 1
+                self.log.appendPlainText(f"Added to QGIS: {label}")
+                if (
+                    input_image is not None
+                    and str(path.resolve()).casefold()
+                    == str(input_image.resolve()).casefold()
+                ):
+                    source_raster_layer = layer
             else:
                 self.log.appendPlainText(f"Could not load output layer: {path}")
+
+        if source_raster_layer is not None and hasattr(self.iface, "mapCanvas"):
+            canvas = self.iface.mapCanvas()
+            canvas.setExtent(source_raster_layer.extent())
+            canvas.refresh()
+        return loaded
 
     def _error(self, message):
         QMessageBox.warning(self, "DeadwoodAI Workflow", message)
