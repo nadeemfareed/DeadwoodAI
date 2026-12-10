@@ -376,7 +376,7 @@ class WorkflowDialog(QDialog):
         if input_image is not None:
             input_image = Path(input_image)
             layer_specs.append(
-                (input_image, "raster", f"Input imagery — {input_image.stem}")
+                (input_image, "raster", f"Input imagery — {input_image.stem}", True)
             )
 
         manifest_path = output / "workflow_manifest.json"
@@ -393,50 +393,89 @@ class WorkflowDialog(QDialog):
         cnn = manifest.get("cnn", {})
         raw = manifest.get("raw_combined", {})
         outputs = manifest.get("outputs", {})
-        for value, kind, label in (
-            (sam.get("selected_log_vector"), "vector", "SAM-selected log labels"),
-            (outputs.get("training_label_raster"), "raster", "CNN training labels"),
+        for value, kind, label, visible in (
+            (
+                sam.get("selected_log_vector"),
+                "vector",
+                "SAM-selected log labels",
+                False,
+            ),
+            (
+                outputs.get("training_label_raster"),
+                "raster",
+                "CNN training labels",
+                False,
+            ),
             (
                 cnn.get("probability_raster") or outputs.get("wood_probability_raster"),
                 "raster",
                 "CNN wood probability",
+                False,
             ),
             (
                 raw.get("vector_gpkg")
                 or outputs.get("unrefined_combined_candidates_gpkg"),
                 "vector",
                 "Raw SAM + CNN candidates",
+                False,
             ),
-            (outputs.get("refined_log_polygons_shp"), "vector", "Refined deadwood polygons"),
-            (outputs.get("refined_centerlines_shp"), "vector", "Deadwood centerlines"),
+            (
+                outputs.get("refined_log_polygons_shp"),
+                "vector",
+                "Refined deadwood polygons",
+                True,
+            ),
+            (
+                outputs.get("refined_centerlines_shp"),
+                "vector",
+                "Deadwood centerlines",
+                True,
+            ),
         ):
             if value:
-                layer_specs.append((self._manifest_path(value, output), kind, label))
+                layer_specs.append(
+                    (self._manifest_path(value, output), kind, label, visible)
+                )
 
         # Support completed/partial runs whose manifest lacks output keys.
         fallbacks = (
-            (Path("cnn/training/labels"), "raster", "CNN training labels"),
-            (Path("cnn/wood_probability.tif"), "raster", "CNN wood probability"),
-            (Path("outputs/raw/sam_cnn_candidates.gpkg"), "vector", "Raw SAM + CNN candidates"),
-            (Path("outputs/refined/logs_merged_straightened.shp"), "vector", "Refined deadwood polygons"),
-            (Path("outputs/refined/logs_centerlines.shp"), "vector", "Deadwood centerlines"),
+            (Path("cnn/training/labels"), "raster", "CNN training labels", False),
+            (Path("cnn/wood_probability.tif"), "raster", "CNN wood probability", False),
+            (
+                Path("outputs/raw/sam_cnn_candidates.gpkg"),
+                "vector",
+                "Raw SAM + CNN candidates",
+                False,
+            ),
+            (
+                Path("outputs/refined/logs_merged_straightened.shp"),
+                "vector",
+                "Refined deadwood polygons",
+                True,
+            ),
+            (
+                Path("outputs/refined/logs_centerlines.shp"),
+                "vector",
+                "Deadwood centerlines",
+                True,
+            ),
         )
-        known_paths = {str(path.resolve()).casefold() for path, _, _ in layer_specs}
-        for relpath, kind, label in fallbacks:
+        known_paths = {str(path.resolve()).casefold() for path, _, _, _ in layer_specs}
+        for relpath, kind, label, visible in fallbacks:
             if relpath.name == "labels":
                 labels_dir = output / relpath
                 if labels_dir.is_dir():
                     for label_raster in sorted(labels_dir.glob("*/labels.tif")):
                         if str(label_raster.resolve()).casefold() not in known_paths:
-                            layer_specs.append((label_raster, kind, label))
+                            layer_specs.append((label_raster, kind, label, visible))
                 continue
             path = output / relpath
             if path.is_file() and str(path.resolve()).casefold() not in known_paths:
-                layer_specs.append((path, kind, label))
+                layer_specs.append((path, kind, label, visible))
 
         loaded = 0
         source_raster_layer = None
-        for path, kind, label in layer_specs:
+        for path, kind, label, visible in layer_specs:
             if not path.is_file():
                 continue
             existing_layer = self._find_loaded_layer(path)
@@ -455,6 +494,9 @@ class WorkflowDialog(QDialog):
                 layer = QgsVectorLayer(str(path), label, "ogr")
             if layer.isValid():
                 project.addMapLayer(layer)
+                tree_layer = project.layerTreeRoot().findLayer(layer.id())
+                if tree_layer is not None:
+                    tree_layer.setItemVisibilityChecked(visible)
                 loaded += 1
                 self.log.appendPlainText(f"Added to QGIS: {label}")
                 if (
