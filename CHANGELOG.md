@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.1 - 2026-12-11
+
+- Added a CNN-specific conservative GIS profile so irregular and fragmented CWD candidates are not eliminated by the legacy strict shape gate; SAM label selection keeps its existing profile.
+- Preserved raw CNN polygons and added per-polygon wood-probability summaries plus identifiable RGB proxy fields to the candidate GeoPackage.
+- Added an optional object-level mean wood-probability gate for CNN and combined GIS-refinement inputs; raw CNN and combined candidates remain available.
+- Corrected optional RGB evidence handling so unidentified multiband imagery is not guessed to be RGB.
+
 ## 0.3.0 - 2026-12-09
 
 - Replaced the manual scene-manifest path in the primary local workflow with one command for SAM labeling, same-image U-Net training, full-image inference, and CWD products.

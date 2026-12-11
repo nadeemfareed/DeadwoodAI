@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "deadwoodai"
-version = "0.3.0"
+version = "0.3.1"
 description = "SAM, CNN, and GIS geometric refinement for automated coarse woody debris mapping from UAS imagery."
 readme = "README.md"
 requires-python = ">=3.10,<3.13"

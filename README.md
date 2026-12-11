@@ -8,14 +8,14 @@
 
 ## Cite this software
 
-Fareed, N. (2026). *DeadwoodAI: Integrating SAM, CNNs, and GIS-Based Geometric Refinement for Automated Coarse Woody Debris Mapping from UAS Imagery* (Version 0.3.0) [Computer software]. GitHub. https://github.com/nadeemfareed/DeadwoodAI
+Fareed, N. (2026). *DeadwoodAI: Integrating SAM, CNNs, and GIS-Based Geometric Refinement for Automated Coarse Woody Debris Mapping from UAS Imagery* (Version 0.3.1) [Computer software]. GitHub. https://github.com/nadeemfareed/DeadwoodAI
 
 ```bibtex
 @software{fareed_deadwoodai_2026,
   author  = {Fareed, Nadeem},
   title   = {DeadwoodAI: Integrating SAM, CNNs, and GIS-Based Geometric Refinement for Automated Coarse Woody Debris Mapping from UAS Imagery},
   year    = {2026},
-  version = {0.3.0},
+  version = {0.3.1},
   url     = {https://github.com/nadeemfareed/DeadwoodAI}
 }
 ```
@@ -93,12 +93,20 @@ The command processes the **full image extent** in tiles and runs these stages w
 1. SAM segmentation and GIS selection of log-shaped polygons.
 2. Rasterization of the selected SAM polygons into sparse pseudo-labels on the same image grid. An interior inset marks wood; a guarded exterior ring supplies provisional background labels.
 3. Training of a three-band U-Net on the same imagery, followed by full-image tiled prediction.
-4. Conversion of the CNN probability raster to polygons. CNN polygons are retained separately before refinement; SAM and CNN candidates are also exported together for comparison.
-5. Separate GIS refinement of CNN candidates, plus a combined SAM–CNN refinement product, with selected polygons, refined polygons, centerlines, and summaries.
+4. Conversion of the CNN probability raster to raw polygons. Every polygonizable component is retained by default; SAM and CNN candidates are also exported separately and together.
+5. Conservative GIS refinement of CNN and combined candidates. The CNN profile screens area, length, and extreme shapes without requiring a high elongation or low compactness score, which can discard valid irregular or fragmented logs.
 
 The SAM and CNN layers remain separate throughout the run. The CNN predicts over the full image and can detect objects beyond the SAM pseudo-label polygons used for training.
 
 The model uses 128-pixel training tiles, at most 2,000 labeled tiles, 20 epochs, batch size 4, AdamW, and generalized cross-entropy by default. Defaults can be changed with `deadwoodai workflow --help`.
+
+Each raw CNN GeoPackage also stores per-polygon mean/median/90th-percentile wood probability, the share of pixels with probability ≥0.75, and (when RGB channels can be identified) RGB means plus brownness, green-excess, NGRDI, and VARI proxies. These summarize pixel evidence for review; RGB proxies are not fixed rejection rules because their usefulness can vary by image and model.
+
+For a more selective run, add `--min-object-probability 0.85`. This optional object-level gate retains a CNN polygon only when its mean pixel-wise P(wood) meets the threshold before CNN/combined GIS refinement. The unfiltered CNN polygons and raw combined layer are always preserved. The default is off to avoid discarding lower-confidence valid logs; choose a threshold for the application and review the per-polygon probability fields. SAM pseudo-label selection is unchanged.
+
+```bash
+deadwoodai workflow --input path/to/orthomosaic_rgb.tif --output results/site_01 --min-object-probability 0.85
+```
 
 ## Outputs
 
@@ -116,6 +124,7 @@ results/site_01/
 │   ├── wood_probability.tif
 │   ├── cnn_candidates.gpkg                     # raw CNN polygons (source = CNN)
 │   ├── cnn_candidates.shp                      # same raw detections as SHP
+│   ├── cnn_candidates_selected.gpkg            # optional mean-probability selection
 │   └── refined/
 │       ├── logs_only.shp                       # CNN polygons retained by GIS selection
 │       ├── logs_merged_straightened.shp        # refined CNN polygons
@@ -123,6 +132,7 @@ results/site_01/
 ├── outputs/
 │   ├── raw/sam_cnn_candidates.gpkg             # combined raw candidates; source = SAM or CNN
 │   ├── raw/sam_cnn_candidates.shp
+│   ├── selected/sam_cnn_candidates.gpkg        # optional CNN evidence selection + SAM
 │   └── refined/                                # combined SAM–CNN product
 │       ├── logs_merged_straightened.shp
 │       └── logs_centerlines.shp
@@ -132,7 +142,9 @@ results/site_01/
 └── workflow_manifest.json
 ```
 
-The `cnn/refined` and `outputs/refined` folders retain intermediate GIS layers, including junction parts, generalized candidates, and selected polygons. Use the separate `sam` and `cnn` folders to compare model outputs; the `outputs` folder contains their combined candidates and combined refined product. Reports include per-feature size and shape summaries plus spatial CWD indicators and 10 m density grids. Shapefile attribute names are subject to the ESRI 10-character limit; GeoPackages retain longer field names.
+The `cnn/refined` and `outputs/refined` folders retain intermediate GIS layers, including junction parts, generalized candidates, and selected polygons. Use the separate `sam` and `cnn` folders to compare model outputs; the `outputs` folder contains their combined candidates and combined refined product. CNN and combined products use `deadwoodai-cnn-conservative-v1`; SAM pseudo-label selection retains the existing `deadwoodai-post-v1` profile. Reports include per-feature size and shape summaries plus spatial CWD indicators and 10 m density grids. Shapefile attribute names are subject to the ESRI 10-character limit; GeoPackages retain longer field names.
+
+The `cnn_candidates_selected.gpkg` and `outputs/selected/` layer are written only when `--min-object-probability` is supplied. The probability gate is applied only to CNN candidates; SAM candidates remain available in the combined input.
 
 For applications that need the unrefined CNN polygons only, retain `cnn/cnn_candidates.gpkg` and skip downstream CNN/combined GIS refinement and reports:
 

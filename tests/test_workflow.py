@@ -55,7 +55,7 @@ def test_single_workflow_builds_labels_trains_and_exports_products(tmp_path, mon
     result = run_workflow(
         image_path, output, device="cpu", epochs=1, tile_size=32,
         batch_size=2, max_tiles=20, boundary_ring_m=.3,
-        boundary_guard_m=.05, ripley=False,
+        boundary_guard_m=.05, min_object_probability=0.5, ripley=False,
     )
 
     assert result["status"] == "complete"
@@ -79,8 +79,12 @@ def test_single_workflow_builds_labels_trains_and_exports_products(tmp_path, mon
     assert result["sam"]["raw_candidate_count"] > 0
     assert result["sam"]["selected_log_count"] > 0
     assert result["cnn"]["raw_candidate_count"] >= 0
+    assert result["parameters"]["minimum_object_mean_probability"] == pytest.approx(0.5)
     assert result["refinement"]["enabled"] is True
     if result["cnn"]["raw_candidate_count"]:
+        assert (output / "cnn" / "cnn_candidates_selected.gpkg").is_file()
+        assert (output / "outputs" / "selected" / "sam_cnn_candidates.gpkg").is_file()
+        assert result["cnn"]["evidence_selected_count"] > 0
         assert (output / "cnn" / "cnn_candidates.shp").is_file()
         raw_shp = gpd.read_file(output / "cnn" / "cnn_candidates.shp")
         assert "cand_id" in raw_shp.columns
@@ -103,11 +107,13 @@ def test_workflow_cli_replaces_manual_scene_manifest(tmp_path):
     assert args.max_tiles == 2000
     assert args.boundary_guard_m is None
     assert args.skip_refinement is False
+    assert args.min_object_probability is None
     args = build_parser().parse_args([
         "workflow", "--input", "site.tif", "--output", str(tmp_path / "raw-only"),
-        "--skip-refinement",
+        "--skip-refinement", "--min-object-probability", "0.85",
     ])
     assert args.skip_refinement is True
+    assert args.min_object_probability == pytest.approx(0.85)
 
 
 def test_workflow_skip_refinement_keeps_raw_model_outputs(tmp_path, monkeypatch):

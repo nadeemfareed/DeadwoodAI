@@ -65,7 +65,10 @@ def build_parser() -> argparse.ArgumentParser:
     cnn_vectorize.add_argument("--probability", required=True, type=Path)
     cnn_vectorize.add_argument("--output", required=True, type=Path)
     cnn_vectorize.add_argument("--threshold", type=float, default=0.5)
-    cnn_vectorize.add_argument("--min-area-m2", type=float, default=0.1)
+    cnn_vectorize.add_argument("--min-area-m2", type=float, default=0.0,
+                               help="Drop smaller raw regions (default: keep every polygonizable component)")
+    cnn_vectorize.add_argument("--image", type=Path,
+                               help="Aligned RGB uint8 image for per-candidate color-index summaries")
     cnn_vectorize.add_argument("--mask-output", type=Path,
                                help="Optional binary-mask GeoTIFF path (default: next to output)")
     cnn_vectorize.add_argument("--overwrite", action="store_true",
@@ -411,7 +414,14 @@ def build_parser() -> argparse.ArgumentParser:
     wf.add_argument("--background-weight", type=float, default=0.5,
                     help="Weight for automatically generated provisional background pixels")
     wf.add_argument("--threshold", type=float, default=0.5)
-    wf.add_argument("--min-area-m2", type=float, default=0.1)
+    wf.add_argument("--min-area-m2", type=float, default=0.0)
+    wf.add_argument(
+        "--min-object-probability", type=float, default=None,
+        help=(
+            "Optional minimum mean CNN P(wood) for retaining a whole raw candidate "
+            "in the CNN and combined refinement inputs; raw candidates remain saved."
+        ),
+    )
     wf.add_argument(
         "--skip-refinement", action="store_true",
         help=(
@@ -547,6 +557,7 @@ def main() -> int:
             print(vectorize_probability(
                 args.probability, args.output, threshold=args.threshold,
                 min_area_m2=args.min_area_m2, mask_path=args.mask_output,
+                image_path=args.image,
                 overwrite=args.overwrite,
             ))
         elif args.cnn_cmd == "quantify":
@@ -893,7 +904,8 @@ def main() -> int:
             boundary_ring_m=args.background_ring_m,
             boundary_guard_m=args.boundary_guard_m,
             pseudo_weight=args.pseudo_weight, background_weight=args.background_weight,
-            threshold=args.threshold, min_area_m2=args.min_area_m2, seed=args.seed,
+            threshold=args.threshold, min_area_m2=args.min_area_m2,
+            min_object_probability=args.min_object_probability, seed=args.seed,
             grid_cell_m=args.grid_cell_m, ripley=not args.no_ripley,
             refine_outputs=not args.skip_refinement,
         )

@@ -150,7 +150,8 @@ def run_workflow(
     pseudo_weight=0.5,
     background_weight=0.5,
     threshold=0.5,
-    min_area_m2=0.1,
+    min_area_m2=0.0,
+    min_object_probability=None,
     refine_outputs=True,
     seed=27,
     grid_cell_m=10.0,
@@ -175,6 +176,11 @@ def run_workflow(
         raise ValueError("Use epochs >= 1, tile_size >= 32, batch_size >= 1 and max_tiles >= 2")
     if not 0 <= threshold <= 1 or min_area_m2 < 0:
         raise ValueError("threshold must be in [0, 1] and min_area_m2 must be nonnegative")
+    if min_object_probability is not None and (
+        not math.isfinite(float(min_object_probability))
+        or not 0 <= float(min_object_probability) <= 1
+    ):
+        raise ValueError("min_object_probability must be between 0 and 1")
     if not math.isfinite(grid_cell_m) or grid_cell_m <= 0:
         raise ValueError("grid_cell_m must be positive and finite")
 
@@ -243,7 +249,10 @@ def run_workflow(
         from deadwoodai.learning.labels import prepare_labels
         from deadwoodai.learning.run import predict as predict_cnn
         from deadwoodai.learning.run import train
-        from deadwoodai.learning.vectorize import vectorize_probability
+        from deadwoodai.learning.vectorize import (
+            select_candidates_by_mean_probability,
+            vectorize_probability,
+        )
 
         training_dir = output_dir / "cnn" / "training"
         training_dir.mkdir(parents=True)
@@ -287,7 +296,7 @@ def run_workflow(
         _write_manifest(manifest_path, state)
         vectorize_probability(
             probability_path, candidate_path, threshold=threshold,
-            min_area_m2=min_area_m2,
+            min_area_m2=min_area_m2, image_path=input_image,
         )
         cnn_candidate_count = _feature_count(candidate_path)
         candidate_shapefile = candidate_path.with_suffix(".shp")
@@ -309,6 +318,22 @@ def run_workflow(
             "training_labels": str(dataset_path.parent),
             "training_manifest": str(model_dir / "training_manifest.json"),
         }
+
+        cnn_refinement_input = candidate_path
+        evidence_selected_candidate_path = None
+        if min_object_probability is not None and cnn_candidate_count:
+            selected_candidate_path = output_dir / "cnn" / "cnn_candidates_selected.gpkg"
+            selection = select_candidates_by_mean_probability(
+                candidate_path, selected_candidate_path,
+                minimum_mean_probability=min_object_probability,
+            )
+            cnn_refinement_input = selected_candidate_path
+            evidence_selected_candidate_path = selected_candidate_path
+            state["cnn"].update({
+                "evidence_selected_vector": str(selected_candidate_path),
+                "evidence_selected_count": selection["selected_count"],
+                "minimum_mean_probability": selection["minimum_mean_probability"],
+            })
 
         state.update(stage="write_unrefined_combined_candidates")
         _write_manifest(manifest_path, state)
@@ -332,6 +357,26 @@ def run_workflow(
             "cnn_feature_count": int((combined["source"] == "CNN").sum()),
         }
 
+        combined_refinement_input = combined_gpkg
+        selected_combined_gpkg = None
+        if min_object_probability is not None:
+            raw_combined_frame = _candidate_frame(
+                [(raw_sam, "SAM"), (cnn_refinement_input, "CNN")], target_crs
+            )
+            selected_dir = output_dir / "outputs" / "selected"
+            selected_dir.mkdir(parents=True, exist_ok=True)
+            selected_combined_gpkg = selected_dir / "sam_cnn_candidates.gpkg"
+            raw_combined_frame.to_file(
+                selected_combined_gpkg, layer="sam_cnn_candidates_selected",
+                driver="GPKG", index=False,
+            )
+            combined_refinement_input = selected_combined_gpkg
+            state["selected_combined"] = {
+                "vector_gpkg": str(selected_combined_gpkg),
+                "feature_count": len(raw_combined_frame),
+                "cnn_minimum_mean_probability": float(min_object_probability),
+            }
+
         base_outputs = {
             "sam_raw_candidate_vector": str(raw_sam),
             "sam_selected_log_polygons": str(sam_selected_vector),
@@ -339,9 +384,16 @@ def run_workflow(
             "sam_centerlines": str(sam_post_dir / "logs_centerlines.shp"),
             "cnn_raw_candidate_polygons_gpkg": str(candidate_path),
             "cnn_raw_candidate_polygons_shp": str(candidate_shapefile) if cnn_candidate_count else None,
+            "cnn_evidence_selected_candidates_gpkg": (
+                str(evidence_selected_candidate_path)
+                if evidence_selected_candidate_path is not None else None
+            ),
             "cnn_wood_probability_raster": str(probability_path),
             "combined_unrefined_candidates_gpkg": str(combined_gpkg),
             "combined_unrefined_candidates_shp": str(combined_shp),
+            "combined_evidence_selected_candidates_gpkg": (
+                str(selected_combined_gpkg) if selected_combined_gpkg is not None else None
+            ),
         }
 
         if not refine_outputs:
@@ -359,15 +411,17 @@ def run_workflow(
 
         from deadwoodai.post.profiles import get_post_profile
 
-        profile = get_post_profile()
+        profile = get_post_profile("deadwoodai-cnn-conservative-v1")
+        state["cnn"]["post_profile"] = "deadwoodai-cnn-conservative-v1"
         cnn_refined_dir = output_dir / "cnn" / "refined"
         state.update(
             stage="cnn_geometry_refinement",
             cnn_refined_products=str(cnn_refined_dir),
         )
         _write_manifest(manifest_path, state)
-        if cnn_candidate_count:
-            _run_geometry_refinement(candidate_path, cnn_refined_dir, input_image, profile)
+        cnn_refinement_count = _feature_count(cnn_refinement_input)
+        if cnn_refinement_count:
+            _run_geometry_refinement(cnn_refinement_input, cnn_refined_dir, input_image, profile)
             cnn_selected_vector = cnn_refined_dir / "logs_only.shp"
             cnn_refined_vector = cnn_refined_dir / "logs_merged_straightened.shp"
             cnn_centerlines = cnn_refined_dir / "logs_centerlines.shp"
@@ -384,14 +438,17 @@ def run_workflow(
                 "selected_log_vector": None, "selected_log_count": 0,
                 "refined_polygon_vector": None, "refined_polygon_count": 0,
                 "centerline_vector": None, "centerline_count": 0,
-                "refinement_note": "No CNN candidate polygons were generated.",
+                "refinement_note": (
+                    "No CNN candidates met the requested mean-probability threshold."
+                    if cnn_candidate_count else "No CNN candidate polygons were generated."
+                ),
             })
 
         final_dir = output_dir / "outputs" / "refined"
         final_dir.mkdir(parents=True)
         state.update(stage="gis_geometry_refinement", final_products=str(final_dir))
         _write_manifest(manifest_path, state)
-        _run_geometry_refinement(combined_gpkg, final_dir, input_image, profile)
+        _run_geometry_refinement(combined_refinement_input, final_dir, input_image, profile)
 
         report_dir = output_dir / "reports"
         state.update(stage="deadwood_and_cwd_reporting", reports=str(report_dir))
@@ -415,10 +472,10 @@ def run_workflow(
             status="complete", stage="complete",
             outputs={
                 **base_outputs,
-                "cnn_selected_log_polygons": str(cnn_refined_dir / "logs_only.shp") if cnn_candidate_count else None,
-                "cnn_refined_log_polygons": str(cnn_refined_dir / "logs_merged_straightened.shp") if cnn_candidate_count else None,
-                "cnn_refined_centerlines": str(cnn_refined_dir / "logs_centerlines.shp") if cnn_candidate_count else None,
-                "cnn_refined_stage_directory": str(cnn_refined_dir) if cnn_candidate_count else None,
+                "cnn_selected_log_polygons": str(cnn_refined_dir / "logs_only.shp") if cnn_refinement_count else None,
+                "cnn_refined_log_polygons": str(cnn_refined_dir / "logs_merged_straightened.shp") if cnn_refinement_count else None,
+                "cnn_refined_centerlines": str(cnn_refined_dir / "logs_centerlines.shp") if cnn_refinement_count else None,
+                "cnn_refined_stage_directory": str(cnn_refined_dir) if cnn_refinement_count else None,
                 "training_label_raster": str(dataset_path.parent / scene_id / "labels.tif"),
                 "training_dataset_manifest": str(dataset_path),
                 "model_checkpoint": str(checkpoint),
@@ -432,7 +489,9 @@ def run_workflow(
             },
             refinement={
                 "enabled": True,
-                "cnn_refinement_directory": str(cnn_refined_dir) if cnn_candidate_count else None,
+                "cnn_post_profile": "deadwoodai-cnn-conservative-v1",
+                "cnn_minimum_mean_probability": min_object_probability,
+                "cnn_refinement_directory": str(cnn_refined_dir) if cnn_refinement_count else None,
                 "combined_refinement_directory": str(final_dir),
                 "sam_log_selection_remains_separate": True,
             },
@@ -449,6 +508,7 @@ def run_workflow(
                 "learning_rate": 0.001, "generalized_cross_entropy_q": 0.7,
                 "pseudo_label_weight": pseudo_weight,
                 "threshold": threshold, "minimum_candidate_area_m2": min_area_m2,
+                "minimum_object_mean_probability": min_object_probability,
                 "cwd_grid_cell_m": grid_cell_m,
                 "independent_accuracy_assessment": "not performed",
             },
