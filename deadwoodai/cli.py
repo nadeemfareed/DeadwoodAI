@@ -414,6 +414,8 @@ def build_parser() -> argparse.ArgumentParser:
     wf.add_argument("--boundary-guard-m", type=float, default=None,
                     help="Unknown boundary guard in metres (default: one image pixel)")
     wf.add_argument("--pseudo-weight", type=float, default=0.5)
+    wf.add_argument("--cnn-feature-recipe", choices=["rgb", "rgb_indices"], default="rgb",
+                    help="U-Net inputs; rgb_indices adds ExG, VARI and brightness from RGB")
     wf.add_argument("--background-weight", type=float, default=0.5,
                     help="Weight for automatically generated provisional background pixels")
     wf.add_argument("--threshold", type=float, default=0.5)
@@ -908,6 +910,7 @@ def main() -> int:
             boundary_ring_m=args.background_ring_m,
             boundary_guard_m=args.boundary_guard_m,
             pseudo_weight=args.pseudo_weight, background_weight=args.background_weight,
+            cnn_feature_recipe=args.cnn_feature_recipe,
             threshold=args.threshold, min_area_m2=args.min_area_m2,
             min_object_probability=args.min_object_probability, seed=args.seed,
             grid_cell_m=args.grid_cell_m, ripley=not args.no_ripley,
