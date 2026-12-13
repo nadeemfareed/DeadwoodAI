@@ -8,6 +8,7 @@ import rasterio
 from rasterio.transform import from_origin
 from shapely.geometry import box
 
+from deadwoodai.learning.features import feature_channels
 from deadwoodai.learning.labels import prepare_labels
 
 
@@ -130,10 +131,12 @@ def test_cpu_training_resume_and_georeferenced_prediction(tmp_path):
     manifest.write_text(json.dumps(dict(scenes=scenes)))
     dataset = prepare_labels(manifest, tmp_path / "dataset", inset_m=1)
     output = tmp_path / "training"
-    last = train(dataset, output, epochs=1, tile_size=32, batch_size=2, base_channels=8)
+    last = train(dataset, output, epochs=1, tile_size=32, batch_size=2, base_channels=8,
+                 feature_recipe="rgb_indices")
     assert last.is_file()
     assert (output / "best_model.pt").is_file()
-    train(dataset, output, epochs=2, tile_size=32, batch_size=2, base_channels=8, resume=last)
+    train(dataset, output, epochs=2, tile_size=32, batch_size=2, base_channels=8,
+          resume=last, feature_recipe="rgb_indices")
     probability = predict(tmp_path / "val.tif", last, tmp_path / "prediction.tif",
                           tile_size=32, halo=0)
     with rasterio.open(probability) as src, rasterio.open(tmp_path / "val.tif") as reference:
@@ -177,3 +180,34 @@ def test_provisional_background_confidence_reaches_the_loss_weights(tmp_path):
     assert (weights[labels == 0] == 0.25).all()
     assert (weights[labels == 1] == 0.5).all()
     assert (weights[labels == 255] == 0).all()
+
+
+def test_rgb_index_recipe_is_deterministic_and_retains_rgb():
+    rgb = np.array([[[50]], [[150]], [[20]]], dtype=np.uint8)
+    features = feature_channels(rgb, "rgb_indices")
+    assert features.shape == (6, 1, 1)
+    np.testing.assert_allclose(features[:3, 0, 0], rgb[:, 0, 0] / 255.0)
+    assert features[3, 0, 0] == pytest.approx((2*150-50-20)/255)
+    assert features[4, 0, 0] == pytest.approx((150-50)/(150+50-20))
+    assert features[5, 0, 0] == pytest.approx(
+        (0.299*50 + 0.587*150 + 0.114*20)/255
+    )
+    assert np.isfinite(features).all()
+    assert np.isfinite(feature_channels(rgb, "rgb")).all()
+
+
+def test_old_rgb_only_checkpoint_still_predicts(tmp_path):
+    torch = pytest.importorskip("torch")
+    from deadwoodai.learning.model import WoodUNet
+    from deadwoodai.learning.run import predict
+
+    scene = _scene(tmp_path, "val")
+    checkpoint = tmp_path / "legacy.pt"
+    torch.save({"configuration": {"architecture": "wood_unet_v1", "base_channels": 8},
+                "model": WoodUNet(8).state_dict()}, checkpoint)
+    output = predict(tmp_path / scene["image"], checkpoint, tmp_path / "legacy_probability.tif",
+                     tile_size=32, halo=0)
+    with rasterio.open(output) as result:
+        assert result.tags()["feature_recipe"] == "rgb"
+        assert result.tags()["input_channels"] == "red,green,blue"
+        assert np.isfinite(result.read(1)[:, :-2]).all()

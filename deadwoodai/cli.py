@@ -49,6 +49,9 @@ def build_parser() -> argparse.ArgumentParser:
     cnn_train.add_argument("--learning-rate", type=float, default=0.001)
     cnn_train.add_argument("--loss-q", type=float, default=0.7, help="GCE noise tolerance; zero uses cross entropy")
     cnn_train.add_argument("--pseudo-weight", type=float, default=0.5)
+    cnn_train.add_argument("--feature-recipe", choices=["rgb", "rgb_indices"],
+                           default="rgb",
+                           help="Input channels; rgb_indices adds ExG, VARI and brightness derived from RGB")
     cnn_train.add_argument("--device", choices=["cpu", "cuda"], default="cpu")
     cnn_train.add_argument("--seed", type=int, default=0)
     cnn_train.add_argument("--resume", type=Path)
@@ -545,7 +548,8 @@ def main() -> int:
                         batch_size=args.batch_size, base_channels=args.base_channels,
                         learning_rate=args.learning_rate, q=args.loss_q,
                         pseudo_weight=args.pseudo_weight, device=args.device,
-                        seed=args.seed, resume=args.resume))
+                        seed=args.seed, resume=args.resume,
+                        feature_recipe=args.feature_recipe))
         elif args.cnn_cmd == "predict":
             from deadwoodai.learning.run import predict as cnn_predict
 
