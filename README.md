@@ -98,7 +98,7 @@ The command processes the **full image extent** in tiles and runs these stages w
 
 The SAM and CNN layers remain separate throughout the run. The CNN predicts over the full image and can detect objects beyond the SAM pseudo-label polygons used for training.
 
-Optional review steps are described in [Conservative probability cleanup](docs/conservative_probability_refinement.md) and [Road context for wood predictions](docs/road_context.md). Both preserve the raw prediction raster.
+Optional review steps are described in [Conservative probability cleanup](docs/conservative_probability_refinement.md), [Road context for wood predictions](docs/road_context.md), [Wood-score distribution and classes](docs/wood_score_classes.md), and [RGB greenness review](docs/rgb_greenness_review.md). All preserve the raw prediction raster.
 
 The model uses 128-pixel training tiles, at most 2,000 labeled tiles, 20 epochs, batch size 4, AdamW, and generalized cross-entropy by default. Defaults can be changed with `deadwoodai workflow --help`.
 
