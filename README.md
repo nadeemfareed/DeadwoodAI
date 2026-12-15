@@ -24,6 +24,8 @@ The same metadata are in [CITATION.cff](CITATION.cff), which GitHub uses to prov
 
 **DeadwoodAI** maps downed deadwood (coarse woody debris, including fallen logs and branches) from georeferenced aerial imagery. The local-image workflow uses Segment Anything (SAM) to create candidate masks, GIS selection to derive pseudo-labels, a compact U-Net to learn pixel-wise wood probabilities, and GIS refinement to produce log polygons, centerlines, and summaries. It targets downed material, not standing dead trees.
 
+See the [complete study workflow](docs/full_workflow.md) for RGB-guided label refinement, training, blended inference and GIS outputs.
+
 The public repository includes the software and a small illustrative processing figure. Study orthomosaics, SAM annotations, trained weights, and full-resolution outputs are not included. Provide your own input imagery; the workflow downloads the pretrained SAM checkpoint on first use.
 
 ## Test imagery
