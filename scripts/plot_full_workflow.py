@@ -5,6 +5,8 @@ import argparse
 from pathlib import Path
 
 import matplotlib.pyplot as plt
+from matplotlib.backends.backend_agg import FigureCanvasAgg
+from matplotlib.font_manager import FontProperties
 from matplotlib.patches import FancyArrowPatch, FancyBboxPatch
 
 
@@ -41,49 +43,63 @@ def main() -> None:
         columns = range(3) if row % 2 == 0 else range(2, -1, -1)
         positions.extend((col, row) for col in columns)
 
-    fig, ax = plt.subplots(figsize=(17, 10.8))
-    fig.patch.set_facecolor("#f7f9fa")
-    ax.set(xlim=(0, 17), ylim=(0, 10.8))
+    # Use the full canvas so text sizes and spacing stay consistent on export.
+    fig = plt.figure(figsize=(16.4, 8.2), facecolor="white")
+    ax = fig.add_axes([0, 0, 1, 1], facecolor="white")
+    ax.set(xlim=(0, 16.4), ylim=(0, 8.2))
     ax.axis("off")
-    ax.text(.5, 10.35, "DeadwoodAI workflow", fontsize=24, weight="bold", color="#203747")
-    ax.text(.5, 9.94, "Study workflow from SAM candidates to spatial products", fontsize=12,
-            color="#526674")
 
-    xs = [3.05, 7.72, 12.39]
-    ys = [8.35, 6.57, 4.79, 3.01, 1.23]
-    width, height = 4.12, 1.14
+    xs = [1.98, 6.78, 11.58]
+    ys = [6.70, 5.06, 3.42, 1.78, .14]
+    width, height = 4.48, 1.30
+    detail_font = FontProperties(size=12)
+    renderer = FigureCanvasAgg(fig).get_renderer()
+
+    def wrap_detail(text: str) -> str:
+        # Measure in display pixels to keep captions inside the box at 12 pt.
+        max_width = (width - .34) * fig.dpi
+        lines = [""]
+        for word in text.split():
+            candidate = f"{lines[-1]} {word}".strip()
+            size, _, _ = renderer.get_text_width_height_descent(candidate, detail_font, False)
+            if lines[-1] and size > max_width:
+                lines.append(word)
+            else:
+                lines[-1] = candidate
+        return "\n".join(lines)
+
     for i, ((title, detail), (col, row)) in enumerate(zip(stages, positions)):
         x, y, color = xs[col], ys[row], colors[phase_for[i]]
-        box = FancyBboxPatch((x, y), width, height, boxstyle="round,pad=0.035,rounding_size=0.10",
-                             linewidth=1.2, edgecolor="#b5c3ca", facecolor="white", zorder=2)
+        box = FancyBboxPatch((x, y), width, height, boxstyle="round,pad=0.02,rounding_size=0.09",
+                             linewidth=1.2, edgecolor="#aabac2", facecolor="white", zorder=2)
         ax.add_patch(box)
-        ax.plot([x+.12, x+width-.12], [y+height-.08]*2, color=color, lw=3,
+        ax.plot([x+.12, x+width-.12], [y+height-.08]*2, color=color, lw=2.7,
                 solid_capstyle="round", zorder=3)
-        ax.text(x+.19, y+.71, f"{i+1:02d}  {title}", fontsize=13.2, weight="bold",
+        ax.text(x+.17, y+.94, f"{i+1:02d}  {title}", fontsize=15, weight="bold",
                 color="#203747", va="center", zorder=4)
-        ax.text(x+.19, y+.30, detail, fontsize=8.9, color="#405665", va="center", zorder=4)
+        ax.text(x+.17, y+.40, wrap_detail(detail), fontproperties=detail_font, color="black",
+                va="center", linespacing=1.08, zorder=4)
 
     for (col, row), (next_col, next_row) in zip(positions, positions[1:]):
         x, y = xs[col], ys[row]
         nx, ny = xs[next_col], ys[next_row]
         if row == next_row:
-            start = (x+width+.04, y+height/2) if next_col > col else (x-.04, y+height/2)
-            end = (nx-.04, ny+height/2) if next_col > col else (nx+width+.04, ny+height/2)
+            start = (x+width+.025, y+height/2) if next_col > col else (x-.025, y+height/2)
+            end = (nx-.025, ny+height/2) if next_col > col else (nx+width+.025, ny+height/2)
         else:
-            start, end = (x+width/2, y-.04), (nx+width/2, ny+height+.04)
-        ax.add_patch(FancyArrowPatch(start, end, arrowstyle="-|>", mutation_scale=15,
-                                    linewidth=1.5, color="#627887", zorder=1))
+            start, end = (x+width/2, y-.025), (nx+width/2, ny+height+.025)
+        ax.add_patch(FancyArrowPatch(start, end, arrowstyle="->", mutation_scale=10,
+                                    linewidth=2, capstyle="round", joinstyle="round",
+                                    shrinkA=0, shrinkB=0, color="#536b79", zorder=1))
 
     # Phase labels sit beside the rows they cover.
     phase_rows = [(0, 0), (1, 2), (3, 3), (4, 4)]
     for name, color, (first, last) in zip(phases, colors, phase_rows):
         top, bottom = ys[first]+height, ys[last]
-        ax.plot([.57, .57], [bottom, top], lw=3.5, color=color, solid_capstyle="round")
+        ax.plot([.13, .13], [bottom, top], lw=3.2, color=color, solid_capstyle="round")
         words = name.replace(" and ", " and\n").replace("Label refinement", "Label\nrefinement")
-        ax.text(.79, (top+bottom)/2, words, fontsize=12, weight="bold", color=color,
-                va="center", linespacing=1.2)
-    ax.text(.5, .48, "Scores and labels are provisional. GIS filtering is optional; retain raw scores for review.",
-            fontsize=10.5, color="#526674")
+        ax.text(.31, (top+bottom)/2, words, fontsize=12, weight="bold", color=color,
+                va="center", linespacing=1.05)
     for extension in ("png", "pdf", "svg"):
         path = args.output_dir / f"deadwoodai_full_workflow.{extension}"
         metadata = {"Date": None} if extension == "svg" else (
