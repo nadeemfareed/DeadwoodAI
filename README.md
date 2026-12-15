@@ -160,6 +160,18 @@ SAM log selection still runs in this mode because its polygons are used to creat
 
 `workflow_manifest.json` records the inputs, selected label source, settings, output locations, and completion status. If SAM finds no selected logs, the manifest records the condition and the CNN stage is skipped.
 
+## Latest study workflow and examples
+
+The study compares three RGB U-Net training sets: screened sections, RGB/index-refined sections, and an additional strict shape screen. The RGB indices refine the provisional labels. The study U-Net receives RGB. The strict screen can remove genuine logs, so compare all three on matched areas before choosing a map.
+
+![Study workflow for the three label versions](docs/images/rgb_label_refinement_workflow.png)
+
+![Matched 50 m Lubrecht example showing the image, merged sections, growth, three label versions and three U-Net score maps](docs/images/lubrecht_50m_rgb_refinement.png)
+
+The Lubrecht example is an illustrative pilot window. The labels and models share study imagery. The example cannot establish independent accuracy. Orange indicates provisional wood in panels c–f. Red boundaries and cyan centerlines appear in panel b. Panels g–i use the same 0–1 score scale and hide scores below 0.10 for display.
+
+See [the study methods and commands](docs/rgb_pseudolabel_refinement.md) and [pixel coverage and neighborhood analysis](docs/pixel_neighborhood_coverage.md). The study refinement commands are experimental and run separately from the default `workflow` command.
+
 ## Interpretation and accuracy assessment
 
 The CNN is trained from SAM-derived pseudo-labels on the same image it predicts. These outputs are useful for mapping and workflow comparison, but they are **not an independent accuracy assessment** and the self-trained model may reproduce errors in its pseudo-labels. Report accuracy only after comparison with independently reviewed reference annotations. DeadwoodAI provides separate assessment commands; see `deadwoodai assess --help`.
