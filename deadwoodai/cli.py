@@ -49,6 +49,10 @@ def build_parser() -> argparse.ArgumentParser:
     cnn_train.add_argument("--learning-rate", type=float, default=0.001)
     cnn_train.add_argument("--loss-q", type=float, default=0.7, help="GCE noise tolerance; zero uses cross entropy")
     cnn_train.add_argument("--pseudo-weight", type=float, default=0.5)
+    cnn_train.add_argument("--pseudo-only", action="store_true",
+                           help="Train on provisional labels without independent validation")
+    cnn_train.add_argument("--max-tiles", type=int, default=None,
+                           help="Limit class-aware training patch sampling")
     cnn_train.add_argument("--feature-recipe", choices=["rgb", "rgb_indices"],
                            default="rgb",
                            help="Input channels; rgb_indices adds ExG, VARI and brightness derived from RGB")
@@ -62,6 +66,8 @@ def build_parser() -> argparse.ArgumentParser:
     cnn_predict.add_argument("--device", choices=["cpu", "cuda"], default="cpu")
     cnn_predict.add_argument("--tile-size", type=int, default=256)
     cnn_predict.add_argument("--halo", type=int, default=32)
+    cnn_predict.add_argument("--stride", type=int, default=None,
+                             help="Blend overlapping cores with cosine weights at this stride")
     cnn_vectorize = cnn_sub.add_parser(
         "vectorize", help="Convert a wood-probability raster to candidate polygons"
     )
@@ -550,13 +556,18 @@ def main() -> int:
                         batch_size=args.batch_size, base_channels=args.base_channels,
                         learning_rate=args.learning_rate, q=args.loss_q,
                         pseudo_weight=args.pseudo_weight, device=args.device,
-                        seed=args.seed, resume=args.resume,
+                        seed=args.seed, resume=args.resume, pseudo_only=args.pseudo_only,
+                        max_tiles=args.max_tiles,
                         feature_recipe=args.feature_recipe))
         elif args.cnn_cmd == "predict":
-            from deadwoodai.learning.run import predict as cnn_predict
+            from deadwoodai.learning.run import predict as cnn_predict, predict_blended
 
-            print(cnn_predict(args.input, args.checkpoint, args.output, device=args.device,
-                              tile_size=args.tile_size, halo=args.halo))
+            if args.stride is None:
+                print(cnn_predict(args.input, args.checkpoint, args.output, device=args.device,
+                                  tile_size=args.tile_size, halo=args.halo))
+            else:
+                print(predict_blended(args.input, args.checkpoint, args.output, device=args.device,
+                                      core=args.tile_size, stride=args.stride, halo=args.halo))
         elif args.cnn_cmd == "vectorize":
             from deadwoodai.learning.vectorize import vectorize_probability
 

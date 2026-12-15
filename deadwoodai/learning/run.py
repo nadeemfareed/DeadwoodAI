@@ -334,3 +334,86 @@ def predict(image_path, checkpoint_path, output, *, device="cpu", tile_size=256,
         if temporary.exists():
             temporary.unlink()
     return output
+
+def _blend_starts(length, core, stride):
+    if length <= core:
+        return [0]
+    positions = list(range(0, length-core+1, stride))
+    if positions[-1] != length-core:
+        positions.append(length-core)
+    return positions
+
+
+def predict_blended(image_path, checkpoint_path, output, *, device="cpu",
+                    core=256, stride=192, halo=64):
+    """Predict with overlapping cores and normalized cosine weights in row strips."""
+    if core < 32 or not 0 < stride <= core or halo < 0:
+        raise ValueError("Use core >= 32, 0 < stride <= core and halo >= 0")
+    output = Path(output).resolve()
+    if output.exists() or output == Path(image_path).resolve():
+        raise FileExistsError(f"Choose a new output path: {output}")
+    saved = torch.load(checkpoint_path, map_location="cpu", weights_only=True)
+    config = saved["configuration"]
+    if config["architecture"] != "wood_unet_v1":
+        raise ValueError("Unsupported CNN checkpoint architecture")
+    recipe = config.get("feature_recipe", "rgb")
+    if recipe not in FEATURE_RECIPES:
+        raise ValueError(f"Unsupported checkpoint feature recipe: {recipe}")
+    channels = len(FEATURE_RECIPES[recipe])
+    if config.get("input_channels", channels) != channels:
+        raise ValueError("Checkpoint feature recipe and input channel count disagree")
+    if device == "cpu":
+        torch.set_num_threads(min(4, os.cpu_count() or 1))
+    model = WoodUNet(config["base_channels"], in_channels=channels).to(device)
+    model.load_state_dict(saved["model"])
+    model.eval()
+    output.parent.mkdir(parents=True, exist_ok=True)
+    temporary = output.with_name(f"{output.stem}.{uuid.uuid4().hex}.partial.tif")
+    taper = np.maximum(np.hanning(core+2)[1:-1], .1).astype("float32")
+    weights = taper[:, None] * taper[None, :]
+    try:
+        with rasterio.open(image_path) as src, torch.inference_mode():
+            bands = rgb_bands(src)
+            profile = dict(driver="GTiff", width=src.width, height=src.height, count=1,
+                           dtype="float32", crs=src.crs, transform=src.transform, nodata=np.nan,
+                           tiled=True, compress="deflate", BIGTIFF="IF_SAFER")
+            ys = _blend_starts(src.height, core, stride)
+            xs = _blend_starts(src.width, core, stride)
+            strip = min(core, src.height)
+            accum = np.zeros((strip, src.width), "float32")
+            norm = np.zeros_like(accum)
+            with rasterio.open(temporary, "w", **profile) as dst:
+                dst.set_band_description(1, "Cosine-blended wood score")
+                dst.update_tags(feature_recipe=recipe, core_px=core, stride_px=stride,
+                                halo_px=halo, blending="normalized cosine")
+                for yi, y in enumerate(ys):
+                    for x in xs:
+                        h, w = min(core, src.height-y), min(core, src.width-x)
+                        win = Window(x, y, w, h)
+                        valid = np.all(src.read_masks(bands, window=win) > 0, axis=0)
+                        if not valid.any():
+                            continue
+                        context = Window(x-halo, y-halo, core+2*halo, core+2*halo)
+                        rgb = src.read(bands, window=context, boundless=True, fill_value=0)
+                        tensor = torch.from_numpy(feature_channels(rgb, recipe)).unsqueeze(0).to(device)
+                        p = model(tensor).softmax(1)[0, 1, halo:halo+h, halo:halo+w].cpu().numpy()
+                        weight = weights[:h, :w] * valid
+                        accum[:h, x:x+w] += p * weight
+                        norm[:h, x:x+w] += weight
+                    count = ys[yi+1]-y if yi+1 < len(ys) else strip
+                    result = np.full((count, src.width), np.nan, "float32")
+                    np.divide(accum[:count], norm[:count], out=result, where=norm[:count] > 0)
+                    dst.write(result, 1, window=Window(0, y, src.width, count))
+                    if count < strip:
+                        accum[:strip-count] = accum[count:]
+                        norm[:strip-count] = norm[count:]
+                        accum[strip-count:] = 0
+                        norm[strip-count:] = 0
+                    else:
+                        accum.fill(0)
+                        norm.fill(0)
+        temporary.replace(output)
+    finally:
+        if temporary.exists():
+            temporary.unlink()
+    return output

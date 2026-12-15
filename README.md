@@ -104,6 +104,8 @@ RGB is the consistent input for every scene. To give the U-Net additional RGB-de
 
 Each raw CNN GeoPackage also stores per-polygon mean/median/90th-percentile wood probability, the share of pixels with probability ≥0.75, and (when RGB channels can be identified) RGB means plus brownness, green-excess, NGRDI, and VARI proxies. These summarize pixel evidence for review; RGB proxies are not fixed rejection rules because their usefulness can vary by image and model.
 
+The experimental [RGB-guided pseudo-label refinement](docs/rgb_pseudolabel_refinement.md) uses indices to refine SAM-derived labels before RGB U-Net training. It includes a reusable command, manuscript methods and limitations.
+
 For a more selective run, add `--min-object-probability 0.85`. This optional object-level gate retains a CNN polygon only when its mean pixel-wise P(wood) meets the threshold before CNN/combined GIS refinement. The unfiltered CNN polygons and raw combined layer are always preserved. The default is off to avoid discarding lower-confidence valid logs; choose a threshold for the application and review the per-polygon probability fields. SAM pseudo-label selection is unchanged.
 
 ```bash
