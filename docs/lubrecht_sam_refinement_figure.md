@@ -1,21 +1,30 @@
-# Lubrecht SAM label-refinement figure
+# Lubrecht SAM label-refinement detail
 
-![Matched Lubrecht SAM label refinement and U-Net prediction](images/lubrecht_sam_refinement_workflow.png)
+![Eight matched Lubrecht refinement panels](images/lubrecht_sam_refinement_workflow.png)
 
-[Publication PDF](figures/lubrecht_sam_refinement_workflow.pdf) · [Window and source layers](figures/lubrecht_refinement_window.json)
+[Publication PDF](figures/lubrecht_sam_refinement_workflow.pdf) · [Window, panel key and display settings](figures/lubrecht_refinement_window.json)
 
-The 2,200 × 1,400 pixel figure uses a shared 50 × 24 m window centered at 314719.225 E, 5196682.738 N in NAD83 / UTM zone 12N (EPSG:26912). The center is approximately 46.897828° N, 113.432499° W. The supplied identify screenshot provided the center coordinate. The window size is illustrative.
+The panels share an approximately 20 × 20 m window in NAD83 / UTM zone 12N (EPSG:26912). The window was selected to contain both retained and excluded training pixels. Only panel letters appear in the figure.
 
-## Suggested caption
+## Panel key
 
-**Figure X.** Example of SAM-derived pseudo-label preparation and U-Net prediction at Lubrecht. Panels show the original RGB orthomosaic (a), selected SAM polygon boundaries (b), exact merged polygons and unsmoothed centerlines (c), polygon-constrained region growth (d), geometrically screened section labels (e), the RGB proxy score within screened sections (f), RGB-refined wood labels (g), the alternative strict shape-pass labels (h), and the full U-Net wood-score raster trained using the RGB-refined labels (i). Orange indicates retained wood labels. Purple indicates pixels labeled as wood in the preceding relevant stage that were not retained in the displayed stage. These pixels may be ignored during training and are not confirmed non-wood. Red outlines and cyan centerlines are widened for display. Panels (f) and (i) use the same 0–1 color scale for different model scores. The scores are uncalibrated. This example illustrates the workflow and does not provide independent accuracy validation.
+- (a) Selected SAM boundaries in red and unsmoothed merged centerlines in cyan over RGB.
+- (b) Initial polygon-constrained growth in orange and geometrically retained section boundaries in cyan.
+- (c) Normalized excess green, (2G−R−B)/(R+G+B).
+- (d) VARI, (G−R)/(G+R−B), clipped to the interval −1 to 1 by the feature calculation.
+- (e) NGBDI, (G−B)/(G+B).
+- (f) Cross-fitted RGB proxy score within screened sections.
+- (g) Refined training labels. Orange marks retained wood, cyan marks retained centerline seeds, and purple marks ignored candidate pixels.
+- (h) Full U-Net wood score from the RGB-refined-label model.
+
+The proxy used RGB, red and green chromatic coordinates, ExG, VARI, NGBDI and brightness. Growth started from centerline pixels with proxy score at least 0.35 and propagated through eligible pixels scoring at least 0.55 within each section. The proxy samples were provisional wood interiors and nearby background. The U-Net received RGB imagery and the refined training labels. The scores are uncalibrated and the labels are unverified.
+
+The index panels use zero-centered display scales recorded in the window JSON. Values outside the display limits use the endpoint colors. All panels share a footprint. Reprojection and line widths are for display only.
 
 ## Reproduce
 
-The script requires the saved study products listed in the window JSON. Install the repository dependencies, then run the command from the repository root with the study root and output directory for your machine.
-
 ~~~powershell
-python scripts/plot_lubrecht_refinement_figure.py --study-root path/to/Harmonized_Deadwood_Study --output path/to/figure_output
+python scripts/plot_lubrecht_refinement_detail.py --study-root path/to/Harmonized_Deadwood_Study --output path/to/figure_output
 ~~~
 
-The original imagery and processing layers are not distributed with the repository. Raster resampling and line widths are for display only.
+The saved study imagery and processing layers are required. They are not distributed with the repository. The center can be changed with `--center-x` and `--center-y` in EPSG:26912.

@@ -174,7 +174,7 @@ The Lubrecht example is an illustrative pilot window. The labels and models shar
 
 See [the study methods and commands](docs/rgb_pseudolabel_refinement.md) and [pixel coverage and neighborhood analysis](docs/pixel_neighborhood_coverage.md). The study refinement commands are experimental and run separately from the default `workflow` command.
 
-The [Lubrecht SAM label-refinement figure](docs/lubrecht_sam_refinement_figure.md) shows the matched processing stages, with coordinates, a manuscript caption, a publication PDF and a reproduction command.
+The [Lubrecht SAM label-refinement detail](docs/lubrecht_sam_refinement_figure.md) shows the 20 m window, RGB indices, proxy score, region growth, training labels and U-Net output. The page includes panel definitions, a PDF and a reproduction command.
 
 ## Interpretation and accuracy assessment
 
