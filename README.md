@@ -174,6 +174,8 @@ The Lubrecht example is an illustrative pilot window. The labels and models shar
 
 See [the study methods and commands](docs/rgb_pseudolabel_refinement.md) and [pixel coverage and neighborhood analysis](docs/pixel_neighborhood_coverage.md). The study refinement commands are experimental and run separately from the default `workflow` command.
 
+The [Lubrecht SAM label-refinement figure](docs/lubrecht_sam_refinement_figure.md) shows the matched processing stages, with coordinates, a manuscript caption, a publication PDF and a reproduction command.
+
 ## Interpretation and accuracy assessment
 
 The CNN is trained from SAM-derived pseudo-labels on the same image it predicts. These outputs are useful for mapping and workflow comparison, but they are **not an independent accuracy assessment** and the self-trained model may reproduce errors in its pseudo-labels. Report accuracy only after comparison with independently reviewed reference annotations. DeadwoodAI provides separate assessment commands; see `deadwoodai assess --help`.

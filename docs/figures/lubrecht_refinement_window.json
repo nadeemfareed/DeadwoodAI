@@ -1,0 +1,37 @@
+{
+  "site": "Lubrecht_RGB",
+  "crs": "EPSG:26912",
+  "center_utm": [
+    314719.225,
+    5196682.738
+  ],
+  "center_longitude_latitude": [
+    -113.43249919589279,
+    46.89782819721682
+  ],
+  "bounds_utm": [
+    314694.225,
+    5196670.738,
+    314744.225,
+    5196694.738
+  ],
+  "width_m": 50,
+  "height_m": 24,
+  "png_pixels": [
+    2200,
+    1400
+  ],
+  "source_layers": [
+    "02_pipeline/RGB_Label_Refinement_Pilot_20261213_v3/Lubrecht_RGB/input_rgb_pilot.tif",
+    "02_pipeline/Lubrecht_RGB/SAM/deadwood/logs_merged.shp",
+    "07_section_refinement_blended_20261214/Lubrecht_RGB/raw_merged_polygons.gpkg",
+    "07_section_refinement_blended_20261214/Lubrecht_RGB/raw_centerlines.gpkg",
+    "02_pipeline/RGB_Label_Refinement_Pilot_20261213_v3/Lubrecht_RGB/region_grown_candidate_labels.tif",
+    "07_section_refinement_blended_20261214/Lubrecht_RGB/labels_full.tif",
+    "09_rgb_distribution_label_refinement_20261215/Lubrecht_RGB/candidate_rgb_score.tif",
+    "09_rgb_distribution_label_refinement_20261215/Lubrecht_RGB/labels_full.tif",
+    "09_rgb_distribution_label_refinement_20261215/Lubrecht_RGB/labels_shape_pass_full.tif",
+    "24_matched_pixel_comparison_20261215/final_probability_rasters/Lubrecht_RGB/wood_probability_blended.tif"
+  ],
+  "note": "Center uses the coordinate shown in the supplied identify screenshot. The 50 \u00d7 24 m footprint is illustrative. Raster resampling and line widths are for display. Scores are uncalibrated. The strict screen is an alternative."
+}
