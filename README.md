@@ -98,6 +98,8 @@ The command processes the **full image extent** in tiles and runs these stages w
 
 The SAM and CNN layers remain separate throughout the run. The CNN predicts over the full image and can detect objects beyond the SAM pseudo-label polygons used for training.
 
+Optional review steps are described in [Conservative probability cleanup](docs/conservative_probability_refinement.md) and [Road context for wood predictions](docs/road_context.md). Both preserve the raw prediction raster.
+
 The model uses 128-pixel training tiles, at most 2,000 labeled tiles, 20 epochs, batch size 4, AdamW, and generalized cross-entropy by default. Defaults can be changed with `deadwoodai workflow --help`.
 
 RGB is the consistent input for every scene. To give the U-Net additional RGB-derived cues, set `--cnn-feature-recipe rgb_indices`; this appends excess green (ExG = 2g − r − b), VARI ((g − r)/(g + r − b)), and brightness (0.299r + 0.587g + 0.114b) to the three normalized RGB channels. VARI is clipped to [−1, 1], and near-zero denominators are set to zero. No multispectral bands are required. The default `rgb` recipe preserves the established baseline, and the selected recipe is recorded in the checkpoint and workflow manifest. Treat the index recipe as a model variant and compare it against independently reviewed annotations; its accuracy advantage has not yet been established.

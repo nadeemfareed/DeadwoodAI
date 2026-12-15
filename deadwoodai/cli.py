@@ -68,6 +68,14 @@ def build_parser() -> argparse.ArgumentParser:
     cnn_predict.add_argument("--halo", type=int, default=32)
     cnn_predict.add_argument("--stride", type=int, default=None,
                              help="Blend overlapping cores with cosine weights at this stride")
+    cnn_refine = cnn_sub.add_parser("refine-probability", help="Remove isolated low-score speckles from a wood raster")
+    cnn_refine.add_argument("--probability", required=True, type=Path)
+    cnn_refine.add_argument("--output", required=True, type=Path)
+    cnn_refine.add_argument("--report", type=Path)
+    cnn_refine.add_argument("--zero-below", type=float, default=.03)
+    cnn_refine.add_argument("--support-score", type=float, default=.10)
+    cnn_refine.add_argument("--radius-m", type=float, default=.12)
+    cnn_refine.add_argument("--min-support-pixels", type=int, default=4)
     cnn_vectorize = cnn_sub.add_parser(
         "vectorize", help="Convert a wood-probability raster to candidate polygons"
     )
@@ -568,6 +576,12 @@ def main() -> int:
             else:
                 print(predict_blended(args.input, args.checkpoint, args.output, device=args.device,
                                       core=args.tile_size, stride=args.stride, halo=args.halo))
+        elif args.cnn_cmd == "refine-probability":
+            from deadwoodai.post.probability_refinement import ConservativeRefinement, refine_raster
+            config = ConservativeRefinement(zero_below=args.zero_below, support_score=args.support_score,
+                radius_m=args.radius_m, min_support_pixels=args.min_support_pixels)
+            result = refine_raster(args.probability, args.output, config, args.report)
+            print(result["output"])
         elif args.cnn_cmd == "vectorize":
             from deadwoodai.learning.vectorize import vectorize_probability
 
