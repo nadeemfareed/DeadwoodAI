@@ -475,7 +475,7 @@ def compute_metrics_for_centerlines(
         plt.close()
         figs[fname] = p
 
-    _save_hist(lengths, f"length_hist_{layer_name}.png", "Log length (m)")
+    _save_hist(lengths, f"length_hist_{layer_name}.png", "Centerline length (m)")
 
     # Rose diagram
     p_rose = out_dir / f"orientation_rose_{layer_name}.png"
@@ -490,8 +490,10 @@ def compute_metrics_for_centerlines(
     ax = plt.subplot(111, polar=True)
     ax.bar(theta, counts, width=widths, align="center")
     ax.set_theta_zero_location("E")
-    ax.set_theta_direction(-1)
-    ax.set_title("Orientation (undirected, 0–180°)")
+    # Azimuths are atan2(dy, dx), measured counterclockwise from projected east.
+    # Matplotlib's default direction (+1) therefore preserves their map orientation.
+    ax.set_theta_direction(1)
+    ax.set_title("Axis direction (counterclockwise from east, 0–180°)")
     plt.tight_layout()
     plt.savefig(p_rose, dpi=200)
     plt.close()
@@ -501,7 +503,7 @@ def compute_metrics_for_centerlines(
     p_grid = out_dir / f"length_density_grid_{layer_name}.png"
     plt.figure()
     plt.imshow(grid_len_density_m_per_ha, origin="lower")
-    plt.colorbar(label="Length density (m / ha) per cell")
+    plt.colorbar(label="Line-length density (m ha⁻¹)")
     plt.title(f"Length density grid (cell={cs:.1f} m)")
     plt.tight_layout()
     plt.savefig(p_grid, dpi=200)
@@ -699,8 +701,8 @@ def compute_metrics_for_polygons(
         plt.close()
         figs[p.name] = p
 
-    _save_hist(df["length_m"].to_numpy(), f"length_hist_{layer_name}.png", "Log length (m)")
-    _save_hist(df["width_m"].to_numpy(), f"width_hist_{layer_name}.png", "Log width (m)")
+    _save_hist(df["length_m"].to_numpy(), f"length_hist_{layer_name}.png", "Minimum rotated rectangle length (m)")
+    _save_hist(df["width_m"].to_numpy(), f"width_hist_{layer_name}.png", "Minimum rotated rectangle width (m)")
     _save_hist(df["aspect_L_over_W"].to_numpy(), f"aspect_hist_{layer_name}.png", "Aspect ratio (L/W)")
     _save_hist(df["volume_proxy_m3"].to_numpy(), f"volume_hist_{layer_name}.png", "Volume proxy (m³)")
 
@@ -716,8 +718,10 @@ def compute_metrics_for_polygons(
     ax = plt.subplot(111, polar=True)
     ax.bar(theta, counts, width=widths, align="center")
     ax.set_theta_zero_location("E")
-    ax.set_theta_direction(-1)
-    ax.set_title("Orientation (undirected, 0–180°)")
+    # Azimuths are atan2(dy, dx), measured counterclockwise from projected east.
+    # Matplotlib's default direction (+1) therefore preserves their map orientation.
+    ax.set_theta_direction(1)
+    ax.set_title("Axis direction (counterclockwise from east, 0–180°)")
     plt.tight_layout()
     plt.savefig(p_rose, dpi=200)
     plt.close()
@@ -727,7 +731,7 @@ def compute_metrics_for_polygons(
     p_grid = out_dir / f"length_density_grid_{layer_name}.png"
     plt.figure()
     plt.imshow(grid_len_density_m_per_ha, origin="lower")
-    plt.colorbar(label="Length density (m / ha) per cell")
+    plt.colorbar(label="Line-length density (m ha⁻¹)")
     plt.title(f"Length density grid (cell={cs:.1f} m)")
     plt.tight_layout()
     plt.savefig(p_grid, dpi=200)
