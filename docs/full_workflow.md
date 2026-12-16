@@ -27,3 +27,7 @@ python scripts/plot_full_workflow.py --output-dir docs/figures
 ## Manual benchmarking
 
 See [manual benchmarking clips](benchmark_clips.md) for reproducible RGB, score and polygon extracts.
+
+## Results reporting
+
+See [image-only results reporting](results_reporting.md) for figures, metrics and interpretation limits.
