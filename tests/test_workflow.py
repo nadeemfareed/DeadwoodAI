@@ -55,7 +55,8 @@ def test_single_workflow_builds_labels_trains_and_exports_products(tmp_path, mon
     result = run_workflow(
         image_path, output, device="cpu", epochs=1, tile_size=32,
         batch_size=2, max_tiles=20, boundary_ring_m=.3,
-        boundary_guard_m=.05, min_object_probability=0.5, ripley=False,
+        boundary_guard_m=.05, min_object_probability=0.5,
+        cnn_feature_recipe="rgb_indices", ripley=False,
     )
 
     assert result["status"] == "complete"
@@ -78,6 +79,7 @@ def test_single_workflow_builds_labels_trains_and_exports_products(tmp_path, mon
         (output / "cnn" / "training" / "model" / "training_manifest.json").read_text()
     )
     assert "no independent accuracy estimate" in train_manifest["validation_policy"]
+    assert train_manifest["configuration"]["feature_recipe"] == "rgb_indices"
     combined = gpd.read_file(output / "outputs" / "raw" / "sam_cnn_candidates.gpkg")
     assert set(combined["source"]) <= {"SAM", "CNN"}
     assert "SAM" in set(combined["source"])
@@ -85,6 +87,7 @@ def test_single_workflow_builds_labels_trains_and_exports_products(tmp_path, mon
     assert result["sam"]["selected_log_count"] > 0
     assert result["cnn"]["raw_candidate_count"] >= 0
     assert result["parameters"]["minimum_object_mean_probability"] == pytest.approx(0.5)
+    assert result["parameters"]["cnn_feature_recipe"] == "rgb_indices"
     assert result["refinement"]["enabled"] is True
     if result["cnn"]["raw_candidate_count"]:
         assert (output / "cnn" / "cnn_candidates_selected.gpkg").is_file()
@@ -111,14 +114,17 @@ def test_workflow_cli_replaces_manual_scene_manifest(tmp_path):
     assert args.tile_size == 128
     assert args.max_tiles == 2000
     assert args.boundary_guard_m is None
+    assert args.cnn_feature_recipe == "rgb"
     assert args.skip_refinement is False
     assert args.min_object_probability is None
     args = build_parser().parse_args([
         "workflow", "--input", "site.tif", "--output", str(tmp_path / "raw-only"),
         "--skip-refinement", "--min-object-probability", "0.85",
+        "--cnn-feature-recipe", "rgb_indices",
     ])
     assert args.skip_refinement is True
     assert args.min_object_probability == pytest.approx(0.85)
+    assert args.cnn_feature_recipe == "rgb_indices"
 
 
 def test_workflow_skip_refinement_keeps_raw_model_outputs(tmp_path, monkeypatch):

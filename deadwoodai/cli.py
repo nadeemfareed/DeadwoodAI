@@ -49,6 +49,13 @@ def build_parser() -> argparse.ArgumentParser:
     cnn_train.add_argument("--learning-rate", type=float, default=0.001)
     cnn_train.add_argument("--loss-q", type=float, default=0.7, help="GCE noise tolerance; zero uses cross entropy")
     cnn_train.add_argument("--pseudo-weight", type=float, default=0.5)
+    cnn_train.add_argument("--pseudo-only", action="store_true",
+                           help="Train on provisional labels without independent validation")
+    cnn_train.add_argument("--max-tiles", type=int, default=None,
+                           help="Limit class-aware training patch sampling")
+    cnn_train.add_argument("--feature-recipe", choices=["rgb", "rgb_indices"],
+                           default="rgb",
+                           help="Input channels; rgb_indices adds ExG, VARI and brightness derived from RGB")
     cnn_train.add_argument("--device", choices=["cpu", "cuda"], default="cpu")
     cnn_train.add_argument("--seed", type=int, default=0)
     cnn_train.add_argument("--resume", type=Path)
@@ -59,6 +66,16 @@ def build_parser() -> argparse.ArgumentParser:
     cnn_predict.add_argument("--device", choices=["cpu", "cuda"], default="cpu")
     cnn_predict.add_argument("--tile-size", type=int, default=256)
     cnn_predict.add_argument("--halo", type=int, default=32)
+    cnn_predict.add_argument("--stride", type=int, default=None,
+                             help="Blend overlapping cores with cosine weights at this stride")
+    cnn_refine = cnn_sub.add_parser("refine-probability", help="Remove isolated low-score speckles from a wood raster")
+    cnn_refine.add_argument("--probability", required=True, type=Path)
+    cnn_refine.add_argument("--output", required=True, type=Path)
+    cnn_refine.add_argument("--report", type=Path)
+    cnn_refine.add_argument("--zero-below", type=float, default=.03)
+    cnn_refine.add_argument("--support-score", type=float, default=.10)
+    cnn_refine.add_argument("--radius-m", type=float, default=.12)
+    cnn_refine.add_argument("--min-support-pixels", type=int, default=4)
     cnn_vectorize = cnn_sub.add_parser(
         "vectorize", help="Convert a wood-probability raster to candidate polygons"
     )
@@ -411,6 +428,8 @@ def build_parser() -> argparse.ArgumentParser:
     wf.add_argument("--boundary-guard-m", type=float, default=None,
                     help="Unknown boundary guard in metres (default: one image pixel)")
     wf.add_argument("--pseudo-weight", type=float, default=0.5)
+    wf.add_argument("--cnn-feature-recipe", choices=["rgb", "rgb_indices"], default="rgb",
+                    help="U-Net inputs; rgb_indices adds ExG, VARI and brightness from RGB")
     wf.add_argument("--background-weight", type=float, default=0.5,
                     help="Weight for automatically generated provisional background pixels")
     wf.add_argument("--threshold", type=float, default=0.5)
@@ -545,12 +564,24 @@ def main() -> int:
                         batch_size=args.batch_size, base_channels=args.base_channels,
                         learning_rate=args.learning_rate, q=args.loss_q,
                         pseudo_weight=args.pseudo_weight, device=args.device,
-                        seed=args.seed, resume=args.resume))
+                        seed=args.seed, resume=args.resume, pseudo_only=args.pseudo_only,
+                        max_tiles=args.max_tiles,
+                        feature_recipe=args.feature_recipe))
         elif args.cnn_cmd == "predict":
-            from deadwoodai.learning.run import predict as cnn_predict
+            from deadwoodai.learning.run import predict as cnn_predict, predict_blended
 
-            print(cnn_predict(args.input, args.checkpoint, args.output, device=args.device,
-                              tile_size=args.tile_size, halo=args.halo))
+            if args.stride is None:
+                print(cnn_predict(args.input, args.checkpoint, args.output, device=args.device,
+                                  tile_size=args.tile_size, halo=args.halo))
+            else:
+                print(predict_blended(args.input, args.checkpoint, args.output, device=args.device,
+                                      core=args.tile_size, stride=args.stride, halo=args.halo))
+        elif args.cnn_cmd == "refine-probability":
+            from deadwoodai.post.probability_refinement import ConservativeRefinement, refine_raster
+            config = ConservativeRefinement(zero_below=args.zero_below, support_score=args.support_score,
+                radius_m=args.radius_m, min_support_pixels=args.min_support_pixels)
+            result = refine_raster(args.probability, args.output, config, args.report)
+            print(result["output"])
         elif args.cnn_cmd == "vectorize":
             from deadwoodai.learning.vectorize import vectorize_probability
 
@@ -904,6 +935,7 @@ def main() -> int:
             boundary_ring_m=args.background_ring_m,
             boundary_guard_m=args.boundary_guard_m,
             pseudo_weight=args.pseudo_weight, background_weight=args.background_weight,
+            cnn_feature_recipe=args.cnn_feature_recipe,
             threshold=args.threshold, min_area_m2=args.min_area_m2,
             min_object_probability=args.min_object_probability, seed=args.seed,
             grid_cell_m=args.grid_cell_m, ripley=not args.no_ripley,

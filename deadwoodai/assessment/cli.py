@@ -23,6 +23,20 @@ def add_parser(sub):
     census.add_argument("--layer",action="append",required=True,help="NAME=vector_path; repeat for each processing stage")
     census.add_argument("--output",type=Path,required=True)
     census.add_argument("--site",default="site")
+    coverage=commands.add_parser("coverage",help="Summarize raw wood scores and local fragment connections")
+    coverage.add_argument("--probability",type=Path,required=True)
+    coverage.add_argument("--output",type=Path,required=True)
+    coverage.add_argument("--analysis-grid-m",type=float,default=.25,
+                          help="Approximate metric grid for neighborhood diagnostics only")
+    coverage.add_argument("--threshold",type=float,default=.35)
+    coverage.add_argument("--max-gap-m",type=float,default=2.)
+    coverage.add_argument("--max-angle-deg",type=float,default=30.)
+    compare=commands.add_parser("compare-coverage",help="Compare aligned cropped wood-score rasters")
+    compare.add_argument("--raster",action="append",required=True,help="NAME=path, baseline first")
+    compare.add_argument("--output",type=Path,required=True)
+    compare.add_argument("--analysis-grid-m",type=float,default=.25)
+    compare.add_argument("--max-gap-m",type=float,default=2.)
+    compare.add_argument("--max-angle-deg",type=float,default=30.)
     for name in ("masks","objects"):
         score=commands.add_parser(name,help="Score independently annotated "+name)
         score.add_argument("--reference",type=Path,required=True)
@@ -42,6 +56,29 @@ def add_parser(sub):
 def run(args):
     import pandas as pd
     from .metrics import score_points,score_masks,score_objects,score_centerlines
+    if args.assessment_cmd=="compare-coverage":
+        from .raster_coverage import compare_rasters
+        named=[]
+        for value in args.raster:
+            name, sep, path=value.partition("=")
+            if not sep or not name or not path:
+                raise ValueError("Use NAME=path for each raster")
+            named.append((name,Path(path)))
+        result=compare_rasters(named,analysis_grid_m=args.analysis_grid_m,
+                               max_gap_m=args.max_gap_m,max_angle_deg=args.max_angle_deg)
+        args.output.parent.mkdir(parents=True,exist_ok=True)
+        args.output.write_text(json.dumps(result,indent=2,allow_nan=False)+"\n",encoding="utf-8")
+        print(str(args.output.resolve()))
+        return 0
+    if args.assessment_cmd=="coverage":
+        from .raster_coverage import summarize_raster
+        result=summarize_raster(args.probability,analysis_grid_m=args.analysis_grid_m,
+                                threshold=args.threshold,max_gap_m=args.max_gap_m,
+                                max_angle_deg=args.max_angle_deg)
+        args.output.parent.mkdir(parents=True,exist_ok=True)
+        args.output.write_text(json.dumps(result,indent=2,allow_nan=False)+"\n",encoding="utf-8")
+        print(str(args.output.resolve()))
+        return 0
     if args.assessment_cmd=="census":
         from .census import polygon_census
         layers={}

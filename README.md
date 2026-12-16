@@ -24,7 +24,9 @@ The same metadata are in [CITATION.cff](CITATION.cff), which GitHub uses to prov
 
 **DeadwoodAI** maps downed deadwood (coarse woody debris, including fallen logs and branches) from georeferenced aerial imagery. The local-image workflow uses Segment Anything (SAM) to create candidate masks, GIS selection to derive pseudo-labels, a compact U-Net to learn pixel-wise wood probabilities, and GIS refinement to produce log polygons, centerlines, and summaries. It targets downed material, not standing dead trees.
 
-The repository includes the software, study documentation and illustrative figure panels. Study orthomosaics, SAM annotations, trained weights, and full-resolution outputs are not included. Provide your own input imagery; the workflow downloads the pretrained SAM checkpoint on first use.
+See the [complete study workflow](docs/full_workflow.md) for RGB-guided label refinement, training, blended inference and GIS outputs.
+
+The public repository includes the software and resampled example panels. Full study orthomosaics, SAM annotations, trained weights, and full-resolution outputs are not included. Provide your own input imagery; the workflow downloads the pretrained SAM checkpoint on first use.
 
 ## Test imagery
 
@@ -98,9 +100,15 @@ The command processes the **full image extent** in tiles and runs these stages w
 
 The SAM and CNN layers remain separate throughout the run. The CNN predicts over the full image and can detect objects beyond the SAM pseudo-label polygons used for training.
 
+Optional review steps are described in [Conservative probability cleanup](docs/conservative_probability_refinement.md), [Road context for wood predictions](docs/road_context.md), [Wood-score distribution and classes](docs/wood_score_classes.md), and [RGB greenness review](docs/rgb_greenness_review.md). All preserve the raw prediction raster.
+
 The model uses 128-pixel training tiles, at most 2,000 labeled tiles, 20 epochs, batch size 4, AdamW, and generalized cross-entropy by default. Defaults can be changed with `deadwoodai workflow --help`.
 
+RGB is the consistent input for every scene. To give the U-Net additional RGB-derived cues, set `--cnn-feature-recipe rgb_indices`; this appends excess green (ExG = 2g − r − b), VARI ((g − r)/(g + r − b)), and brightness (0.299r + 0.587g + 0.114b) to the three normalized RGB channels. VARI is clipped to [−1, 1], and near-zero denominators are set to zero. No multispectral bands are required. The default `rgb` recipe preserves the established baseline, and the selected recipe is recorded in the checkpoint and workflow manifest. Treat the index recipe as a model variant and compare it against independently reviewed annotations; its accuracy advantage has not yet been established.
+
 Each raw CNN GeoPackage also stores per-polygon mean/median/90th-percentile wood probability, the share of pixels with probability ≥0.75, and (when RGB channels can be identified) RGB means plus brownness, green-excess, NGRDI, and VARI proxies. These summarize pixel evidence for review; RGB proxies are not fixed rejection rules because their usefulness can vary by image and model.
+
+The experimental [RGB-guided pseudo-label refinement](docs/rgb_pseudolabel_refinement.md) uses indices to refine SAM-derived labels before RGB U-Net training. It includes a reusable command, manuscript methods and limitations.
 
 For a more selective run, add `--min-object-probability 0.85`. This optional object-level gate retains a CNN polygon only when its mean pixel-wise P(wood) meets the threshold before CNN/combined GIS refinement. The unfiltered CNN polygons and raw combined layer are always preserved. The default is off to avoid discarding lower-confidence valid logs; choose a threshold for the application and review the per-polygon probability fields. SAM pseudo-label selection is unchanged.
 
@@ -154,19 +162,87 @@ deadwoodai workflow --input path/to/orthomosaic_rgb.tif --output results/site_01
 
 SAM log selection still runs in this mode because its polygons are used to create the CNN training labels. The raw CNN and combined candidate vectors remain available; the selected/refined CNN and combined products are not created.
 
-`workflow_manifest.json` records the inputs, selected label source, settings, output locations, and completion status. It also records total elapsed time and per-stage wall-clock durations in seconds for stages that ran. If SAM finds no selected logs, the manifest records the condition and the CNN stage is skipped.
+`workflow_manifest.json` records the inputs, selected label source, settings, output locations, and completion status. If SAM finds no selected logs, the manifest records the condition and the CNN stage is skipped. It also records total elapsed time and per-stage wall-clock durations in seconds for stages that ran.
+
+## Latest study workflow and examples
+
+The study compares three RGB U-Net training sets: screened sections, RGB/index-refined sections, and an additional strict shape screen. The RGB indices refine the provisional labels. The study U-Net receives RGB. The strict screen can remove genuine logs, so compare all three on matched areas before choosing a map.
+
+![Study workflow for the three label versions](docs/images/rgb_label_refinement_workflow.png)
+
+![Matched 50 m Lubrecht example showing the image, merged sections, growth, three label versions and three U-Net score maps](docs/images/lubrecht_50m_rgb_refinement.png)
+
+The Lubrecht example is an illustrative pilot window. The labels and models share study imagery. The example cannot establish independent accuracy. Orange indicates provisional wood in panels c–f. Red boundaries and cyan centerlines appear in panel b. Panels g–i use the same 0–1 score scale and hide scores below 0.10 for display.
+
+See [the study methods and commands](docs/rgb_pseudolabel_refinement.md) and [pixel coverage and neighborhood analysis](docs/pixel_neighborhood_coverage.md). The study refinement commands are experimental and run separately from the default `workflow` command.
+
+The [Lubrecht SAM label-refinement detail](docs/lubrecht_sam_refinement_figure.md) shows the 20 m window, RGB indices, proxy score, region growth, training labels and U-Net output. The page includes panel definitions, a PDF and a reproduction command.
 
 ## Interpretation and accuracy assessment
 
 The CNN is trained from SAM-derived pseudo-labels on the same image it predicts. These outputs are useful for mapping and workflow comparison, but they are **not an independent accuracy assessment** and the self-trained model may reproduce errors in its pseudo-labels. Report accuracy only after comparison with independently reviewed reference annotations. DeadwoodAI provides separate assessment commands; see `deadwoodai assess --help`.
 
-## Study examples and documentation
+## RGB and wood-score examples
 
-![Matched RGB and U-Net wood-score examples across the primary study sites](docs/images/study_site_rgb_wood_scores.png)
+Each pair shows the same 30 x 30 m window in RGB and the continuous U-Net wood probability output. All score panels use the same 0-1 scale. The model probabilities are uncalibrated. Examples were selected to illustrate a range of scores and do not provide independent accuracy estimates. The two supplementary orthophotos share a common footprint.
 
-Each site is shown with a matched 30 m × 30 m RGB window and continuous U-Net wood scores. The 0–1 scores are uncalibrated. Examples were selected to illustrate a range of scores and do not provide independent accuracy estimates.
+### Primary sites
 
-The [study documentation](docs/study/README.md) covers the ten sites, acquisition metadata, processing settings, [visual benchmarking](docs/study/assessment.md), descriptive results and timing estimates. The [Figure 5 comparison](docs/images/study_figure_5.png) illustrates SAM–GIS detections and continuous U-Net scores over the same area. Full study imagery and GIS products remain in the study archive.
+#### Lubrecht
+
+![Lubrecht RGB and U-Net wood score](docs/images/site_examples/Lubrecht_RGB.png)
+
+#### Sycan Grass
+
+![Sycan Grass RGB and U-Net wood score](docs/images/site_examples/Sycan_Grass.png)
+
+#### TH A
+
+![TH A RGB and U-Net wood score](docs/images/site_examples/TH_A.png)
+
+#### 5cd
+
+![5cd RGB and U-Net wood score](docs/images/site_examples/5cd.png)
+
+#### 6b3
+
+![6b3 RGB and U-Net wood score](docs/images/site_examples/6b3.png)
+
+#### Franza
+
+![Franza RGB and U-Net wood score](docs/images/site_examples/Franza.png)
+
+#### Lana
+
+![Lana RGB and U-Net wood score](docs/images/site_examples/Lana.png)
+
+#### Kals
+
+![Kals RGB and U-Net wood score](docs/images/site_examples/Kals.png)
+
+#### Caore
+
+![Caore RGB and U-Net wood score](docs/images/site_examples/Caore.png)
+
+#### Molina
+
+![Molina RGB and U-Net wood score](docs/images/site_examples/Molina.png)
+
+### Supplementary paired orthophotos
+
+#### ALS-derived orthophoto
+
+![ALS-derived orthophoto RGB and U-Net wood score](docs/images/site_examples/ALS.png)
+
+#### UAS orthophoto
+
+![UAS orthophoto RGB and U-Net wood score](docs/images/site_examples/UAS.png)
+
+[Image credits and selection notes](docs/site_examples.md). Full orthomosaics and GIS layers are not distributed here.
+
+## Study documentation
+
+The [harmonized study documentation](docs/study/README.md) includes the ten-site metadata table, methods, visual benchmarking guidance, descriptive results and historical timing estimates. The [combined site figure](docs/images/study_site_rgb_wood_scores.png) and [Figure 5 comparison](docs/images/study_figure_5.png) are available for manuscript preparation. Full imagery and GIS outputs remain in the study archive.
 
 ## License
 

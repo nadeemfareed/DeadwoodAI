@@ -174,6 +174,7 @@ def run_workflow(
     threshold=0.5,
     min_area_m2=0.0,
     min_object_probability=None,
+    cnn_feature_recipe="rgb",
     refine_outputs=True,
     seed=27,
     grid_cell_m=10.0,
@@ -196,6 +197,9 @@ def run_workflow(
         raise FileExistsError(f"Output directory must be empty: {output_dir}")
     if epochs < 1 or tile_size < 32 or batch_size < 1 or max_tiles < 2:
         raise ValueError("Use epochs >= 1, tile_size >= 32, batch_size >= 1 and max_tiles >= 2")
+    from deadwoodai.learning.features import FEATURE_RECIPES
+    if cnn_feature_recipe not in FEATURE_RECIPES:
+        raise ValueError(f"Unknown CNN feature recipe: {cnn_feature_recipe}")
     if not 0 <= threshold <= 1 or min_area_m2 < 0:
         raise ValueError("threshold must be in [0, 1] and min_area_m2 must be nonnegative")
     if min_object_probability is not None and (
@@ -306,7 +310,7 @@ def run_workflow(
                 dataset_path, model_dir, epochs=epochs, tile_size=tile_size,
                 batch_size=batch_size, base_channels=16, learning_rate=0.001,
                 q=0.7, pseudo_weight=pseudo_weight, device=cnn_device, seed=seed,
-                pseudo_only=True, max_tiles=max_tiles,
+                pseudo_only=True, max_tiles=max_tiles, feature_recipe=cnn_feature_recipe,
             )
         with rasterio.open(input_image) as source:
             target_crs = source.crs
@@ -539,6 +543,7 @@ def run_workflow(
                 "training_tile_limit": max_tiles, "batch_size": batch_size,
                 "learning_rate": 0.001, "generalized_cross_entropy_q": 0.7,
                 "pseudo_label_weight": pseudo_weight,
+                "cnn_feature_recipe": cnn_feature_recipe,
                 "threshold": threshold, "minimum_candidate_area_m2": min_area_m2,
                 "minimum_object_mean_probability": min_object_probability,
                 "cwd_grid_cell_m": grid_cell_m,

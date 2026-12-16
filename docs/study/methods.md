@@ -24,7 +24,7 @@ Continuous scores were aggregated to aligned 10, 20 and 30 m grids using source-
 
 ## Relationship to the software
 
-The [single-image workflow](../../README.md#run-the-complete-workflow) implements SAM, pseudo-label training, U-Net inference and GIS refinement. It has its own versioned profiles and defaults. The study also used historical, site-specific RGB label refinement, different inference tiling and additional scale-analysis scripts. The installed command should not be assumed to reproduce the archived study exactly. Study-specific source scripts and per-site products remain in the study archive.
+The [single-image workflow](../../README.md#run-the-complete-workflow) implements SAM, pseudo-label training, U-Net inference and GIS refinement. It has its own versioned profiles and defaults. The study also used historical, site-specific RGB label refinement, different inference tiling and additional scale-analysis scripts. The installed command should not be assumed to reproduce the archived study exactly. The repository also provides separate [RGB-guided label refinement commands](../rgb_pseudolabel_refinement.md). Historical run scripts and per-site products remain in the study archive.
 
 ## References
 

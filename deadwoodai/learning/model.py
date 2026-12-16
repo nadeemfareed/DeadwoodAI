@@ -19,14 +19,17 @@ class ConvBlock(nn.Sequential):
 class WoodUNet(nn.Module):
     """Three downsampling stages with bilinear skip-connected decoding."""
 
-    def __init__(self, base_channels=16):
+    def __init__(self, base_channels=16, in_channels=3):
         super().__init__()
         if base_channels < 8 or base_channels % 8:
             raise ValueError("base_channels must be a positive multiple of eight")
+        if in_channels < 3:
+            raise ValueError("U-Net inputs must include the three RGB channels")
         self.base_channels = base_channels
+        self.in_channels = in_channels
         widths = [base_channels * factor for factor in (1, 2, 4, 8)]
         self.encoders = nn.ModuleList([
-            ConvBlock(3, widths[0]), ConvBlock(widths[0], widths[1]),
+            ConvBlock(in_channels, widths[0]), ConvBlock(widths[0], widths[1]),
             ConvBlock(widths[1], widths[2]), ConvBlock(widths[2], widths[3]),
         ])
         self.decoders = nn.ModuleList([

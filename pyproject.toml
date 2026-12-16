@@ -46,6 +46,9 @@ dependencies = [
 # Optional U-Net training. Choose the PyTorch CPU/CUDA build for your platform.
 cnn = ["torch>=2.2,<3"]
 
+# Optional medial-axis analysis for RGB-guided pseudo-label refinement.
+refinement = ["scikit-image>=0.24,<0.26"]
+
 # NAIP/STAC acquisition is optional for users who already have local imagery.
 naip = [
   "pystac-client",

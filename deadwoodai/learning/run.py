@@ -15,19 +15,23 @@ import torch
 from rasterio.windows import Window
 from torch.utils.data import DataLoader, Dataset
 
+from .features import FEATURE_RECIPES, feature_channels
 from .labels import UNKNOWN, load_dataset, rgb_bands
 from .model import WoodUNet, masked_gce
 
 
 class WoodPatches(Dataset):
     def __init__(self, scenes, tile_size, *, augment=False, seed=0, pseudo_weight=0.5,
-                 max_tiles=None):
+                 max_tiles=None, feature_recipe="rgb"):
+        if feature_recipe not in FEATURE_RECIPES:
+            raise ValueError(f"Unknown feature recipe: {feature_recipe}")
         self.scenes = scenes
         self.tile_size = tile_size
         self.augment = augment
         self.seed = seed
         self.epoch = 0
         self.pseudo_weight = pseudo_weight
+        self.feature_recipe = feature_recipe
         patches = []
         patch_counts = []
         counts = np.zeros(2, dtype=np.int64)
@@ -103,6 +107,7 @@ class WoodPatches(Dataset):
             labels = np.rot90(labels, rotations)
             if rng.random() < 0.5:
                 image, labels = image[:, :, ::-1], labels[:, ::-1]
+        image = feature_channels(image, self.feature_recipe)
         weights = np.ones(labels.shape, dtype=np.float32)
         background_weight = float(scene.get("background_weight", 1.0))
         if not 0 < background_weight <= 1:
@@ -112,7 +117,7 @@ class WoodPatches(Dataset):
             weights[labels == 1] = self.pseudo_weight
         weights[labels == UNKNOWN] = 0
         return (
-            torch.from_numpy(image.copy()).float() / 255.0,
+            torch.from_numpy(image.copy()),
             torch.from_numpy(labels.copy()).long(),
             torch.from_numpy(weights),
         )
@@ -148,7 +153,8 @@ def atomic_save(checkpoint, path):
 
 def train(dataset_path, output, *, epochs=20, tile_size=256, batch_size=4,
           base_channels=16, learning_rate=0.001, q=0.7, pseudo_weight=0.5,
-          device="cpu", seed=0, resume=None, pseudo_only=False, max_tiles=None):
+          device="cpu", seed=0, resume=None, pseudo_only=False, max_tiles=None,
+          feature_recipe="rgb"):
     if epochs < 1 or tile_size < 32 or batch_size < 1:
         raise ValueError("Use positive epochs/batch size and tile_size >= 32")
     if not math.isfinite(learning_rate) or learning_rate <= 0 or not 0 <= q <= 1:
@@ -157,6 +163,8 @@ def train(dataset_path, output, *, epochs=20, tile_size=256, batch_size=4,
         raise ValueError("pseudo_weight must lie in (0, 1]")
     if max_tiles is not None and max_tiles < 2:
         raise ValueError("max_tiles must be at least 2 when set")
+    if feature_recipe not in FEATURE_RECIPES:
+        raise ValueError(f"Unknown feature recipe: {feature_recipe}")
     dataset_path = Path(dataset_path).resolve()
     output = Path(output).resolve()
     data = load_dataset(dataset_path)
@@ -172,14 +180,18 @@ def train(dataset_path, output, *, epochs=20, tile_size=256, batch_size=4,
     if not pseudo_only and any(scene["label_source"] != "reviewed" for scene in validation):
         raise ValueError("Validation labels must be independently reviewed")
     train_data = WoodPatches(training, tile_size, augment=True, seed=seed,
-                             pseudo_weight=pseudo_weight, max_tiles=max_tiles)
-    val_data = None if pseudo_only else WoodPatches(validation, tile_size)
+                             pseudo_weight=pseudo_weight, max_tiles=max_tiles,
+                             feature_recipe=feature_recipe)
+    val_data = None if pseudo_only else WoodPatches(
+        validation, tile_size, feature_recipe=feature_recipe
+    )
     if min(train_data.class_counts) == 0:
         raise ValueError("Training labels need both wood and background pixels in the selected tiles")
     if val_data is not None and min(val_data.class_counts) == 0:
         raise ValueError("Train and validation splits each need wood and background pixels")
     configuration = dict(
         architecture="wood_unet_v1", base_channels=base_channels, tile_size=tile_size,
+        feature_recipe=feature_recipe, input_channels=len(FEATURE_RECIPES[feature_recipe]),
         batch_size=batch_size, learning_rate=learning_rate, q=q, pseudo_weight=pseudo_weight,
         seed=seed, max_tiles=max_tiles,
         dataset_sha256=hashlib.sha256(dataset_path.read_bytes()).hexdigest(),
@@ -190,7 +202,7 @@ def train(dataset_path, output, *, epochs=20, tile_size=256, batch_size=4,
     if device == "cpu":
         torch.set_num_threads(min(4, os.cpu_count() or 1))
     target = torch.device(device)
-    model = WoodUNet(base_channels).to(target)
+    model = WoodUNet(base_channels, in_channels=configuration["input_channels"]).to(target)
     optimizer = torch.optim.AdamW(model.parameters(), lr=learning_rate)
     history, start_epoch, best_iou = [], 0, -1.0
     if resume is not None:
@@ -280,9 +292,15 @@ def predict(image_path, checkpoint_path, output, *, device="cpu", tile_size=256,
     config = checkpoint["configuration"]
     if config["architecture"] != "wood_unet_v1":
         raise ValueError("Unsupported CNN checkpoint architecture")
+    feature_recipe = config.get("feature_recipe", "rgb")
+    if feature_recipe not in FEATURE_RECIPES:
+        raise ValueError(f"Checkpoint uses unsupported feature recipe: {feature_recipe}")
+    input_channels = config.get("input_channels", len(FEATURE_RECIPES[feature_recipe]))
+    if input_channels != len(FEATURE_RECIPES[feature_recipe]):
+        raise ValueError("Checkpoint feature recipe and input channel count disagree")
     if device == "cpu":
         torch.set_num_threads(min(4, os.cpu_count() or 1))
-    model = WoodUNet(config["base_channels"]).to(device)
+    model = WoodUNet(config["base_channels"], in_channels=input_channels).to(device)
     model.load_state_dict(checkpoint["model"])
     model.eval()
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -295,19 +313,105 @@ def predict(image_path, checkpoint_path, output, *, device="cpu", tile_size=256,
                            tiled=True, compress="deflate", BIGTIFF="IF_SAFER")
             with rasterio.open(temporary, "w", **profile) as dst, torch.inference_mode():
                 dst.set_band_description(1, "wood_probability")
+                dst.update_tags(feature_recipe=feature_recipe,
+                                input_channels=",".join(FEATURE_RECIPES[feature_recipe]))
                 for row in range(0, src.height, tile_size):
                     for col in range(0, src.width, tile_size):
                         height, width = min(tile_size, src.height-row), min(tile_size, src.width-col)
                         context = Window(col-halo, row-halo, max(width+2*halo, 32),
                                          max(height+2*halo, 32))
                         rgb = src.read(indexes, window=context, boundless=True, fill_value=0)
-                        tensor = torch.from_numpy(rgb).float().unsqueeze(0).to(device) / 255.0
+                        features = feature_channels(rgb, feature_recipe)
+                        tensor = torch.from_numpy(features).unsqueeze(0).to(device)
                         probability = model(tensor).softmax(1)[0, 1].cpu().numpy()
                         probability = probability[halo:halo+height, halo:halo+width].copy()
                         window = Window(col, row, width, height)
                         valid = np.all(src.read_masks(indexes, window=window) > 0, axis=0)
                         probability[~valid] = np.nan
                         dst.write(probability, 1, window=window)
+        temporary.replace(output)
+    finally:
+        if temporary.exists():
+            temporary.unlink()
+    return output
+
+def _blend_starts(length, core, stride):
+    if length <= core:
+        return [0]
+    positions = list(range(0, length-core+1, stride))
+    if positions[-1] != length-core:
+        positions.append(length-core)
+    return positions
+
+
+def predict_blended(image_path, checkpoint_path, output, *, device="cpu",
+                    core=256, stride=192, halo=64):
+    """Predict with overlapping cores and normalized cosine weights in row strips."""
+    if core < 32 or not 0 < stride <= core or halo < 0:
+        raise ValueError("Use core >= 32, 0 < stride <= core and halo >= 0")
+    output = Path(output).resolve()
+    if output.exists() or output == Path(image_path).resolve():
+        raise FileExistsError(f"Choose a new output path: {output}")
+    saved = torch.load(checkpoint_path, map_location="cpu", weights_only=True)
+    config = saved["configuration"]
+    if config["architecture"] != "wood_unet_v1":
+        raise ValueError("Unsupported CNN checkpoint architecture")
+    recipe = config.get("feature_recipe", "rgb")
+    if recipe not in FEATURE_RECIPES:
+        raise ValueError(f"Unsupported checkpoint feature recipe: {recipe}")
+    channels = len(FEATURE_RECIPES[recipe])
+    if config.get("input_channels", channels) != channels:
+        raise ValueError("Checkpoint feature recipe and input channel count disagree")
+    if device == "cpu":
+        torch.set_num_threads(min(4, os.cpu_count() or 1))
+    model = WoodUNet(config["base_channels"], in_channels=channels).to(device)
+    model.load_state_dict(saved["model"])
+    model.eval()
+    output.parent.mkdir(parents=True, exist_ok=True)
+    temporary = output.with_name(f"{output.stem}.{uuid.uuid4().hex}.partial.tif")
+    taper = np.maximum(np.hanning(core+2)[1:-1], .1).astype("float32")
+    weights = taper[:, None] * taper[None, :]
+    try:
+        with rasterio.open(image_path) as src, torch.inference_mode():
+            bands = rgb_bands(src)
+            profile = dict(driver="GTiff", width=src.width, height=src.height, count=1,
+                           dtype="float32", crs=src.crs, transform=src.transform, nodata=np.nan,
+                           tiled=True, compress="deflate", BIGTIFF="IF_SAFER")
+            ys = _blend_starts(src.height, core, stride)
+            xs = _blend_starts(src.width, core, stride)
+            strip = min(core, src.height)
+            accum = np.zeros((strip, src.width), "float32")
+            norm = np.zeros_like(accum)
+            with rasterio.open(temporary, "w", **profile) as dst:
+                dst.set_band_description(1, "Cosine-blended wood score")
+                dst.update_tags(feature_recipe=recipe, core_px=core, stride_px=stride,
+                                halo_px=halo, blending="normalized cosine")
+                for yi, y in enumerate(ys):
+                    for x in xs:
+                        h, w = min(core, src.height-y), min(core, src.width-x)
+                        win = Window(x, y, w, h)
+                        valid = np.all(src.read_masks(bands, window=win) > 0, axis=0)
+                        if not valid.any():
+                            continue
+                        context = Window(x-halo, y-halo, core+2*halo, core+2*halo)
+                        rgb = src.read(bands, window=context, boundless=True, fill_value=0)
+                        tensor = torch.from_numpy(feature_channels(rgb, recipe)).unsqueeze(0).to(device)
+                        p = model(tensor).softmax(1)[0, 1, halo:halo+h, halo:halo+w].cpu().numpy()
+                        weight = weights[:h, :w] * valid
+                        accum[:h, x:x+w] += p * weight
+                        norm[:h, x:x+w] += weight
+                    count = ys[yi+1]-y if yi+1 < len(ys) else strip
+                    result = np.full((count, src.width), np.nan, "float32")
+                    np.divide(accum[:count], norm[:count], out=result, where=norm[:count] > 0)
+                    dst.write(result, 1, window=Window(0, y, src.width, count))
+                    if count < strip:
+                        accum[:strip-count] = accum[count:]
+                        norm[:strip-count] = norm[count:]
+                        accum[strip-count:] = 0
+                        norm[strip-count:] = 0
+                    else:
+                        accum.fill(0)
+                        norm.fill(0)
         temporary.replace(output)
     finally:
         if temporary.exists():
