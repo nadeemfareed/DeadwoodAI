@@ -1,4 +1,4 @@
-# DeadwoodAI: Integrating SAM, CNNs, and GIS-Based Geometric Refinement for Automated Coarse Woody Debris Mapping from UAS Imagery
+# DeadwoodAI: A Hybrid Deep Learning and GIS Framework for Spatially Explicit Deadwood Mapping from UAS Imagery 
 
 ![Illustrated UAV forest imagery with deadwood candidate and refined vector overlays](docs/images/deadwoodai_github_banner.png)
 
