@@ -23,3 +23,7 @@ From the repository root, with Matplotlib installed
 ~~~powershell
 python scripts/plot_full_workflow.py --output-dir docs/figures
 ~~~
+
+## Manual benchmarking
+
+See [manual benchmarking clips](benchmark_clips.md) for reproducible RGB, score and polygon extracts.
