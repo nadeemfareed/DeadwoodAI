@@ -1,4 +1,4 @@
-# DeadwoodAI: A Hybrid Deep Learning and GIS Framework for Spatially Explicit Deadwood Mapping from UAS Imagery 
+# DeadwoodAI: A Hybrid Deep Learning and GIS Framework for Spatially Explicit Deadwood Mapping from UAS Imagery
 
 ![Illustrated UAV forest imagery with deadwood candidate and refined vector overlays](docs/images/deadwoodai_github_banner.png)
 
@@ -62,13 +62,13 @@ Install the pinned SAM implementation and DeadwoodAI, then download and verify t
 
 ```bash
 python -m pip install "git+https://github.com/facebookresearch/segment-anything.git@dca509fe793f601edb92606367a655c15ac00fdf"
-python -m pip install -e .
+python -m pip install -e ".[refinement]"
 deadwoodai sam-model download
 deadwoodai sam-model verify
 deadwoodai doctor
 ```
 
-The SAM checkpoint is several gigabytes and is stored outside the repository. The workflow needs a georeferenced projected GeoTIFF with metre units and at least three 8-bit bands. CNN training and prediction use the RGB bands identified by the raster color interpretation, or the first three bands when RGB interpretations are absent.
+The SAM checkpoint is several gigabytes and is stored outside the repository. The workflow needs a north-up, square-pixel GeoTIFF in a projected metre-based CRS with at least three 8-bit bands. CNN training and prediction use the RGB bands identified by the raster color interpretation, or the first three bands when RGB interpretations are absent.
 
 ### QGIS plugin
 
@@ -90,19 +90,27 @@ deadwoodai workflow --input path/to/orthomosaic_rgb.tif --output results/site_01
 
 ![Static portrait diagram of the DeadwoodAI processing workflow](docs/images/deadwoodai_workflow.png)
 
-The command processes the **full image extent** in tiles and runs these stages without a user-authored scene manifest:
+The command saves the RGB extent as `rgb.tif` and processes that **full image extent** in tiles without a user-authored scene manifest. It runs these stages:
 
 1. SAM segmentation and GIS selection of log-shaped polygons.
-2. Rasterization of the selected SAM polygons into sparse pseudo-labels on the same image grid. An interior inset marks wood; a guarded exterior ring supplies provisional background labels.
-3. Training of a three-band U-Net on the same imagery, followed by full-image tiled prediction.
-4. Conversion of the CNN probability raster to raw polygons. Every polygonizable component is retained by default; SAM and CNN candidates are also exported separately and together.
+2. Merge overlapping or edge-sharing polygons, grow RGB-similar regions from centerlines, and screen sections by geometry. A guarded exterior ring supplies provisional background and the eastern 20% is held out of training.
+3. Refine labels with a spatially cross-fitted RGB/index proxy model. Train a three-band U-Net on the recommended distribution-refined labels and predict the full image with cosine-blended tiles.
+4. Export continuous scores, low/medium/high score classes and a binary candidate map. Convert scores to polygons at 0.35 and 0.20 and retain separate SAM and CNN products.
 5. Conservative GIS refinement of CNN and combined candidates. The CNN profile screens area, length, and extreme shapes without requiring a high elongation or low compactness score, which can discard valid irregular or fragmented logs.
 
 The SAM and CNN layers remain separate throughout the run. The CNN predicts over the full image and can detect objects beyond the SAM pseudo-label polygons used for training.
 
 Optional review steps are described in [Conservative probability cleanup](docs/conservative_probability_refinement.md), [Road context for wood predictions](docs/road_context.md), [Wood-score distribution and classes](docs/wood_score_classes.md), and [RGB greenness review](docs/rgb_greenness_review.md). All preserve the raw prediction raster.
 
-The model uses 128-pixel training tiles, at most 2,000 labeled tiles, 20 epochs, batch size 4, AdamW, and generalized cross-entropy by default. Defaults can be changed with `deadwoodai workflow --help`.
+The model uses 128-pixel training tiles, at most 2,000 labeled tiles, 20 epochs, batch size 4, AdamW, generalized cross-entropy and seed 32 by default. Inference uses 256-pixel cores, stride 192 and a 64-pixel halo. Defaults can be changed with `deadwoodai workflow --help`.
+
+To train and map all three label schemes in the same run, add `--compare-label-schemes`. The alternatives are saved under `cnn/alternatives/initial/` and `cnn/alternatives/strict_shape_pass/`. Use `--label-scheme initial` or `--label-scheme strict_shape_pass` to make either the primary run. The strict screen can remove genuine logs. A scheme with no usable training class is recorded as skipped when comparing.
+
+```bash
+deadwoodai workflow --input path/to/orthomosaic_rgb.tif --output results/site_compare --compare-label-schemes
+```
+
+The score classes use four weighted Fisher–Jenks groups from a 2,048-bin histogram. The lowest group is a background/noise candidate, and the remaining groups are low, medium and high. `cnn/score_classes/classification.json` records the breaks or the fixed fallback used when fewer than four bins are occupied. The continuous score raster remains available for comparison.
 
 RGB is the consistent input for every scene. To give the U-Net additional RGB-derived cues, set `--cnn-feature-recipe rgb_indices`; this appends excess green (ExG = 2g − r − b), VARI ((g − r)/(g + r − b)), and brightness (0.299r + 0.587g + 0.114b) to the three normalized RGB channels. VARI is clipped to [−1, 1], and near-zero denominators are set to zero. No multispectral bands are required. The default `rgb` recipe preserves the established baseline, and the selected recipe is recorded in the checkpoint and workflow manifest. Treat the index recipe as a model variant and compare it against independently reviewed annotations; its accuracy advantage has not yet been established.
 
@@ -120,6 +128,7 @@ deadwoodai workflow --input path/to/orthomosaic_rgb.tif --output results/site_01
 
 ```text
 results/site_01/
+├── rgb.tif                                    # RGB extent used by all stages
 ├── sam/
 │   ├── segmentation/sam_candidates.gpkg        # raw SAM masks
 │   └── deadwood/
@@ -127,9 +136,13 @@ results/site_01/
 │       ├── logs_merged_straightened.shp        # refined SAM polygons
 │       └── logs_centerlines.shp
 ├── cnn/
+│   ├── training/label_preparation/             # merged sections and initial labels
+│   ├── training/rgb_refinement/                # distribution and strict label rasters
 │   ├── training/labels/<scene>/labels.tif
 │   ├── training/model/last_model.pt
 │   ├── wood_probability.tif
+│   ├── score_classes/                          # Jenks classes and break report
+│   ├── alternatives/<scheme>/                  # optional comparison runs
 │   ├── cnn_candidates.gpkg                     # raw CNN polygons (source = CNN)
 │   ├── cnn_candidates.shp                      # same raw detections as SHP
 │   ├── cnn_candidates_selected.gpkg            # optional mean-probability selection
@@ -174,7 +187,7 @@ The study compares three RGB U-Net training sets: screened sections, RGB/index-r
 
 The Lubrecht example is an illustrative pilot window. The labels and models share study imagery. The example cannot establish independent accuracy. Orange indicates provisional wood in panels c–f. Red boundaries and cyan centerlines appear in panel b. Panels g–i use the same 0–1 score scale and hide scores below 0.10 for display.
 
-See [the study methods and commands](docs/rgb_pseudolabel_refinement.md) and [pixel coverage and neighborhood analysis](docs/pixel_neighborhood_coverage.md). The study refinement commands are experimental and run separately from the default `workflow` command.
+See [the study methods and commands](docs/rgb_pseudolabel_refinement.md) and [pixel coverage and neighborhood analysis](docs/pixel_neighborhood_coverage.md). The default `workflow` runs distribution refinement and prepares the strict labels automatically.
 
 The [Lubrecht SAM label-refinement detail](docs/lubrecht_sam_refinement_figure.md) shows the 20 m window, RGB indices, proxy score, region growth, training labels and U-Net output. The page includes panel definitions, a PDF and a reproduction command.
 
@@ -184,7 +197,7 @@ The CNN is trained from SAM-derived pseudo-labels on the same image it predicts.
 
 ## RGB and wood-score examples
 
-Each pair shows the same 30 x 30 m window in RGB and the continuous U-Net wood probability output. All score panels use the same 0-1 scale. The model probabilities are uncalibrated. Examples were selected to illustrate a range of scores and do not provide independent accuracy estimates. The two supplementary orthophotos share a common footprint.
+Each pair shows the same 30 x 30 m window in RGB and the continuous U-Net wood probability output. All score panels use the same 0-1 scale. The model probabilities are uncalibrated. Examples were selected to illustrate a range of scores and do not provide independent accuracy estimates.
 
 ### Primary sites
 
@@ -227,16 +240,6 @@ Each pair shows the same 30 x 30 m window in RGB and the continuous U-Net wood p
 #### Molina
 
 ![Molina RGB and U-Net wood score](docs/images/site_examples/Molina.png)
-
-### Supplementary paired orthophotos
-
-#### ALS-derived orthophoto
-
-![ALS-derived orthophoto RGB and U-Net wood score](docs/images/site_examples/ALS.png)
-
-#### UAS orthophoto
-
-![UAS orthophoto RGB and U-Net wood score](docs/images/site_examples/UAS.png)
 
 [Image credits and selection notes](docs/site_examples.md). Full orthomosaics and GIS layers are not distributed here.
 

@@ -140,3 +140,95 @@ def export_classes(path: Path, output: Path, histogram: dict | None = None) -> d
                   interpretation="Uncalibrated score classes. Independent reference data are needed to confirm wood.")
     targets[3].write_text(json.dumps(result, indent=2)+"\n", encoding="utf-8")
     return result
+
+
+def fisher_jenks_breaks(counts, groups=4):
+    """Find weighted natural breaks on occupied histogram bins."""
+    counts = np.asarray(counts, dtype=np.float64)
+    occupied = np.flatnonzero(counts)
+    if len(occupied) < groups:
+        return None
+    x = (occupied.astype(np.float64) + .5) / len(counts)
+    weights = counts[occupied]
+    sw, sx, sx2 = (np.r_[0., np.cumsum(a)] for a in (weights, weights*x, weights*x*x))
+
+    def cost(i, j):
+        w, v, v2 = sw[j+1]-sw[i], sx[j+1]-sx[i], sx2[j+1]-sx2[i]
+        return np.maximum(0., v2-v*v/w)
+
+    n = len(x)
+    dp = np.full((groups+1, n), np.inf)
+    prev = np.full((groups+1, n), -1, dtype=np.int32)
+    dp[1] = cost(0, np.arange(n))
+    for k in range(2, groups+1):
+        for end in range(k-1, n):
+            starts = np.arange(k-1, end+1)
+            options = dp[k-1, starts-1] + cost(starts, end)
+            best = int(np.argmin(options))
+            dp[k, end], prev[k, end] = options[best], starts[best]
+    ends = []
+    end = n-1
+    for k in range(groups, 1, -1):
+        start = int(prev[k, end])
+        ends.append(start-1)
+        end = start-1
+    return [float((occupied[i]+1)/len(counts)) for i in reversed(ends)]
+
+
+def export_study_classes(path: Path, output: Path) -> dict:
+    """Export the study's four Fisher–Jenks groups as three visible wood classes."""
+    path, output = Path(path).resolve(), Path(output).resolve()
+    output.mkdir(parents=True, exist_ok=True)
+    names = ("wood_score_classes.tif", "wood_binary_candidate.tif", "classification.json",
+             "wood_probability_complete.vrt")
+    targets = [output / name for name in names]
+    if any(p.exists() for p in targets):
+        raise FileExistsError("Classification outputs already exist")
+    hist = score_histogram(path, bins=2048)
+    if not hist["valid_pixels"]:
+        raise ValueError("No valid wood scores to classify")
+    breaks = fisher_jenks_breaks(hist["counts"])
+    method = "weighted_fisher_jenks_4" if breaks is not None else "fixed_fallback_fewer_than_4_bins"
+    if breaks is None:
+        breaks = [.20, .50, .75]
+    t0, t1, t2 = breaks
+    counts = np.zeros(4, dtype=np.int64)
+    with rasterio.open(path) as src:
+        profile = dict(driver="GTiff", width=src.width, height=src.height, count=1,
+                       dtype="uint8", crs=src.crs, transform=src.transform, nodata=255,
+                       tiled=True, blockxsize=512, blockysize=512, compress="deflate",
+                       BIGTIFF="IF_SAFER")
+        with rasterio.open(targets[0], "w", **profile) as classes, \
+                rasterio.open(targets[1], "w", **profile) as binary:
+            classes.set_band_description(1, "0 lowest score, 1 low, 2 medium, 3 high; 255 nodata")
+            classes.update_tags(method=method, breaks=json.dumps(breaks),
+                                note="Class 0 is an unverified background/noise candidate")
+            classes.write_colormap(1, {0: (110, 110, 110, 255), 1: (255, 220, 45, 255),
+                                       2: (245, 135, 25, 255), 3: (180, 25, 35, 255)})
+            binary.set_band_description(1, "0 lowest score, 1 wood-score candidate; 255 nodata")
+            for _, window in src.block_windows(1):
+                a = src.read(1, window=window, masked=True).astype("float32").filled(np.nan)
+                valid = np.isfinite(a)
+                c = np.full(a.shape, 255, dtype="uint8")
+                b = np.full(a.shape, 255, dtype="uint8")
+                p = a[valid]
+                c[valid] = np.searchsorted(breaks, p, side="right").astype("uint8")
+                b[valid] = (p >= t0).astype("uint8")
+                counts += np.bincount(c[valid], minlength=4)
+                classes.write(c, 1, window=window)
+                binary.write(b, 1, window=window)
+        raster_copy(src, str(targets[3]), driver="VRT")
+        area = abs(src.transform.a*src.transform.e-src.transform.b*src.transform.d)
+        if src.crs and src.crs.is_projected:
+            area *= src.crs.linear_units_factor[1]**2
+        else:
+            area = None
+    result = dict(source=str(path), method=method, histogram_bins=2048,
+                  thresholds=dict(method=method, lower=t0, binary=t0, middle=t1, upper=t2),
+                  class_codes={"0": "lowest score/background or noise candidate", "1": "low",
+                               "2": "medium", "3": "high", "255": "nodata"},
+                  class_counts=counts.tolist(),
+                  class_area_m2=(counts*area).tolist() if area is not None else None,
+                  interpretation="Uncalibrated scores. Class 0 is an unverified background/noise candidate.")
+    targets[2].write_text(json.dumps(result, indent=2)+"\n", encoding="utf-8")
+    return result

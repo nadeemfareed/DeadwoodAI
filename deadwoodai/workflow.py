@@ -4,6 +4,8 @@ from __future__ import annotations
 import json
 import math
 import re
+import shutil
+import warnings
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -47,6 +49,18 @@ def _feature_count(path: Path) -> int:
     return int((frame.geometry.notna() & ~frame.geometry.is_empty).sum())
 
 
+def _candidate_shapefile(path: Path, count: int) -> Path | None:
+    if not count:
+        return None
+    import geopandas as gpd
+
+    target = path.with_suffix(".shp")
+    gpd.read_file(path).rename(columns={"candidate_id": "cand_id"}).to_file(
+        target, driver="ESRI Shapefile", index=False
+    )
+    return target
+
+
 def _validated_image(path: Path) -> tuple[list[int], float]:
     import rasterio
     from pyproj import CRS
@@ -69,7 +83,28 @@ def _validated_image(path: Path) -> tuple[list[int], float]:
         )
         if not math.isfinite(determinant) or determinant <= 0:
             raise ValueError("Input GeoTIFF has an invalid pixel transform")
+        tr = image.transform
+        if tr.b or tr.d or tr.a <= 0 or tr.e >= 0 or abs(tr.a+tr.e)/tr.a > 1e-3:
+            raise ValueError("Study workflow requires a north-up square-pixel GeoTIFF")
         return bands, math.sqrt(determinant)
+
+
+def _export_rgb_extent(source_path: Path, output_path: Path, bands: list[int]) -> None:
+    """Save the exact RGB pixels and validity mask used by the workflow."""
+    import numpy as np
+    import rasterio
+    from rasterio.enums import ColorInterp
+
+    with rasterio.Env(GDAL_TIFF_INTERNAL_MASK=True), rasterio.open(source_path) as src:
+        profile = dict(driver="GTiff", width=src.width, height=src.height, count=3,
+                       dtype="uint8", crs=src.crs, transform=src.transform, tiled=True,
+                       blockxsize=256, blockysize=256, compress="deflate", BIGTIFF="IF_SAFER")
+        with rasterio.open(output_path, "w", **profile) as dst:
+            dst.colorinterp = (ColorInterp.red, ColorInterp.green, ColorInterp.blue)
+            for _, window in dst.block_windows(1):
+                dst.write(src.read(bands, window=window), window=window)
+                valid = np.all(src.read_masks(bands, window=window) > 0, axis=0)
+                dst.write_mask(valid.astype("uint8") * 255, window=window)
 
 
 def _cnn_device(requested: str, torch) -> str:
@@ -166,17 +201,19 @@ def run_workflow(
     tile_size=128,
     batch_size=4,
     max_tiles=2000,
-    inset_m=0.03,
+    inset_m=None,
     boundary_ring_m=0.4,
     boundary_guard_m=None,
     pseudo_weight=0.5,
-    background_weight=0.5,
-    threshold=0.5,
+    background_weight=1.0,
+    threshold=0.35,
     min_area_m2=0.0,
     min_object_probability=None,
     cnn_feature_recipe="rgb",
     refine_outputs=True,
-    seed=27,
+    seed=32,
+    label_scheme="rgb_distribution_refined",
+    compare_label_schemes=False,
     grid_cell_m=10.0,
     ripley=True,
 ) -> dict:
@@ -198,6 +235,20 @@ def run_workflow(
     if epochs < 1 or tile_size < 32 or batch_size < 1 or max_tiles < 2:
         raise ValueError("Use epochs >= 1, tile_size >= 32, batch_size >= 1 and max_tiles >= 2")
     from deadwoodai.learning.features import FEATURE_RECIPES
+    try:
+        from deadwoodai.learning.study_labels import LABEL_FILES, SCHEMES, prepare_initial
+        from deadwoodai.learning.refinement import refine as refine_labels
+    except ImportError as exc:
+        raise RuntimeError(
+            "The study workflow requires scikit-image. Install with "
+            "`python -m pip install -e '.[cnn,refinement]'`."
+        ) from exc
+    if label_scheme not in SCHEMES:
+        raise ValueError(f"Unknown label scheme: {label_scheme}")
+    if inset_m is not None:
+        warnings.warn("inset_m is unused by the study label schemes", DeprecationWarning, stacklevel=2)
+    if not 0 < background_weight <= 1 or not 0 < pseudo_weight <= 1:
+        raise ValueError("Label weights must be in (0, 1]")
     if cnn_feature_recipe not in FEATURE_RECIPES:
         raise ValueError(f"Unknown CNN feature recipe: {cnn_feature_recipe}")
     if not 0 <= threshold <= 1 or min_area_m2 < 0:
@@ -225,7 +276,8 @@ def run_workflow(
     try:
         import rasterio
 
-        rgb_indexes, ground_sample_distance_m = _validated_image(input_image)
+        source_image = input_image
+        source_rgb_indexes, ground_sample_distance_m = _validated_image(source_image)
         if device not in {"auto", "cpu", "cuda"}:
             raise ValueError("device must be auto, cpu, or cuda")
         try:
@@ -236,9 +288,19 @@ def run_workflow(
                 "recommended in the README, then run `python -m pip install -e '.[cnn]'`."
             ) from exc
         cnn_device = _cnn_device(device, torch)
-        guard_m = ground_sample_distance_m if boundary_guard_m is None else boundary_guard_m
-        if not math.isfinite(guard_m) or guard_m < 0:
-            raise ValueError("boundary_guard_m must be finite and nonnegative")
+        guard_m = .03 if boundary_guard_m is None else boundary_guard_m
+        if (not math.isfinite(guard_m) or not math.isfinite(boundary_ring_m)
+                or not 0 <= guard_m <= boundary_ring_m or boundary_ring_m <= 0):
+            raise ValueError("Use 0 <= boundary guard <= positive background ring")
+
+        rgb_extent = output_dir / "rgb.tif"
+        state.update(stage="export_rgb_extent", rgb_extent=str(rgb_extent),
+                     source_rgb_band_indexes=source_rgb_indexes)
+        _write_manifest(manifest_path, state)
+        with _timed_stage(state, "export_rgb_extent"):
+            _export_rgb_extent(source_image, rgb_extent, source_rgb_indexes)
+        input_image = rgb_extent
+        rgb_indexes = [1, 2, 3]
 
         from deadwoodai.pipeline import predict as run_sam
 
@@ -252,8 +314,6 @@ def run_workflow(
             sam_vector = sam_vector.with_name("logs_merged.shp")
         sam_post_dir = Path(sam_result["post_output_dir"])
         sam_selected_vector = sam_post_dir / "logs_only.shp"
-        if _feature_count(sam_selected_vector) == 0:
-            sam_selected_vector = sam_vector
         selected_sam_logs = _feature_count(sam_selected_vector)
         raw_sam = Path(sam_result["sam_output"])
         raw_sam_count = _feature_count(raw_sam)
@@ -275,8 +335,7 @@ def run_workflow(
             _write_manifest(manifest_path, state)
             return state
 
-        from deadwoodai.learning.labels import prepare_labels
-        from deadwoodai.learning.run import predict as predict_cnn
+        from deadwoodai.learning.run import predict_blended
         from deadwoodai.learning.run import train
         from deadwoodai.learning.vectorize import (
             select_candidates_by_mean_probability,
@@ -285,22 +344,38 @@ def run_workflow(
 
         training_dir = output_dir / "cnn" / "training"
         training_dir.mkdir(parents=True)
-        input_stem = re.sub(r"[^A-Za-z0-9_-]+", "_", input_image.stem).strip("_-") or "scene"
+        input_stem = re.sub(r"[^A-Za-z0-9_-]+", "_", source_image.stem).strip("_-") or "scene"
         scene_id = f"{input_stem}_sam_pseudo"
-        source_manifest = training_dir / "source_manifest.json"
-        source_manifest.write_text(json.dumps({"scenes": [{
-            "scene_id": scene_id, "site_id": input_stem, "split": "train",
-            "label_source": "pseudo", "image": str(input_image),
-            "positives": str(sam_vector), "background_weight": background_weight,
-        }]}, indent=2), encoding="utf-8")
-
-        state.update(stage="prepare_sam_pseudo_labels", training_labels=str(training_dir / "labels"))
+        preparation_dir = training_dir / "label_preparation"
+        refined_labels_dir = training_dir / "rgb_refinement"
+        state.update(stage="prepare_initial_labels", training_labels=str(training_dir / "labels"))
         _write_manifest(manifest_path, state)
-        with _timed_stage(state, "prepare_sam_pseudo_labels"):
-            dataset_path = prepare_labels(
-                source_manifest, training_dir / "labels", inset_m=inset_m,
-                boundary_ring_m=boundary_ring_m, boundary_guard_m=guard_m,
-            )
+        with _timed_stage(state, "prepare_initial_labels"):
+            prepare_initial(input_image, sam_selected_vector, preparation_dir,
+                            background_ring_m=boundary_ring_m, boundary_guard_m=guard_m)
+        state.update(stage="refine_rgb_labels")
+        _write_manifest(manifest_path, state)
+        with _timed_stage(state, "refine_rgb_labels"):
+            refine_labels(input_image, preparation_dir / "retained_sections.gpkg",
+                          preparation_dir / "retained_centerlines.gpkg",
+                          preparation_dir / "base_full.tif", preparation_dir / "base_train.tif",
+                          refined_labels_dir)
+
+        def make_dataset(scheme, folder):
+            labels = folder / "labels" / scene_id / "labels.tif"
+            labels.parent.mkdir(parents=True, exist_ok=True)
+            source = (preparation_dir if scheme == "initial" else refined_labels_dir) / LABEL_FILES[scheme]
+            shutil.copyfile(source, labels)
+            dataset = folder / "dataset.json"
+            _write_manifest(dataset, {"format_version": 1,
+                "classes": {"background": 0, "wood": 1, "unknown": 255},
+                "scenes": [{"scene_id": scene_id, "site_id": input_stem, "split": "train",
+                            "label_source": "pseudo", "image": str(input_image),
+                            "labels": str(labels), "rgb_bands": rgb_indexes,
+                            "background_weight": background_weight}]})
+            return dataset
+
+        dataset_path = make_dataset(label_scheme, training_dir)
 
         model_dir = training_dir / "model"
         state.update(stage="train_same_image_unet", dataset=str(dataset_path), model_dir=str(model_dir))
@@ -320,8 +395,70 @@ def run_workflow(
                      probability_raster=str(probability_path), cnn_device=cnn_device)
         _write_manifest(manifest_path, state)
         with _timed_stage(state, "full_image_cnn_inference"):
-            predict_cnn(input_image, checkpoint, probability_path, device=cnn_device,
-                        tile_size=tile_size, halo=max(0, min(16, tile_size // 4)))
+            predict_blended(input_image, checkpoint, probability_path, device=cnn_device,
+                            core=256, stride=192, halo=64)
+
+        from deadwoodai.post.probability_classes import export_study_classes
+        state.update(stage="classify_wood_scores")
+        _write_manifest(manifest_path, state)
+        with _timed_stage(state, "classify_wood_scores"):
+            score_classes = export_study_classes(probability_path, output_dir / "cnn" / "score_classes")
+
+        state["label_schemes"] = {"primary": label_scheme, "alternatives": {}}
+        if compare_label_schemes:
+            import numpy as np
+            for scheme in SCHEMES:
+                if scheme == label_scheme:
+                    continue
+                alt_dir = output_dir / "cnn" / "alternatives" / scheme
+                dataset = make_dataset(scheme, alt_dir / "training")
+                labels_path = dataset.parent / "labels" / scene_id / "labels.tif"
+                counts = np.zeros(2, dtype=np.int64)
+                with rasterio.open(labels_path) as src:
+                    for _, window in src.block_windows(1):
+                        values = src.read(1, window=window)
+                        counts += [np.count_nonzero(values == k) for k in (0, 1)]
+                if not counts.all():
+                    state["label_schemes"]["alternatives"][scheme] = {
+                        "status": "skipped_missing_training_class", "training_counts": counts.tolist()}
+                    continue
+                alt_model = alt_dir / "training" / "model"
+                with _timed_stage(state, f"train_{scheme}"):
+                    alt_checkpoint = train(
+                        dataset, alt_model, epochs=epochs, tile_size=tile_size,
+                        batch_size=batch_size, base_channels=16, learning_rate=.001,
+                        q=.7, pseudo_weight=pseudo_weight, device=cnn_device, seed=seed,
+                        pseudo_only=True, max_tiles=max_tiles, feature_recipe=cnn_feature_recipe,
+                    )
+                alt_probability = alt_dir / "wood_probability.tif"
+                with _timed_stage(state, f"infer_{scheme}"):
+                    predict_blended(input_image, alt_checkpoint, alt_probability, device=cnn_device,
+                                    core=256, stride=192, halo=64)
+                with _timed_stage(state, f"classify_{scheme}"):
+                    export_study_classes(alt_probability, alt_dir / "score_classes")
+                alt_candidates = alt_dir / "cnn_candidates.gpkg"
+                with _timed_stage(state, f"vectorize_{scheme}"):
+                    vectorize_probability(alt_probability, alt_candidates, threshold=threshold,
+                                          min_area_m2=min_area_m2, image_path=input_image)
+                    if threshold != .20:
+                        vectorize_probability(alt_probability, alt_dir / "cnn_candidates_t020.gpkg",
+                                              threshold=.20, min_area_m2=min_area_m2,
+                                              image_path=input_image)
+                    alt_count = _feature_count(alt_candidates)
+                    alt_shp = _candidate_shapefile(alt_candidates, alt_count)
+                if refine_outputs and alt_count:
+                    from deadwoodai.post.profiles import get_post_profile
+                    with _timed_stage(state, f"gis_{scheme}"):
+                        _run_geometry_refinement(alt_candidates, alt_dir / "refined", input_image,
+                                                 get_post_profile("deadwoodai-cnn-conservative-v1"))
+                state["label_schemes"]["alternatives"][scheme] = {
+                    "status": "complete", "checkpoint": str(alt_checkpoint),
+                    "probability_raster": str(alt_probability), "score_classes": str(alt_dir / "score_classes"),
+                    "candidate_vector": str(alt_candidates), "candidate_count": alt_count,
+                    "candidate_shapefile": str(alt_shp) if alt_shp else None,
+                    "refined_directory": str(alt_dir / "refined") if refine_outputs and alt_count else None,
+                }
+            _write_manifest(manifest_path, state)
 
         candidate_path = output_dir / "cnn" / "cnn_candidates.gpkg"
         state.update(stage="cnn_vectorization", cnn_candidate_vector=str(candidate_path))
@@ -331,18 +468,15 @@ def run_workflow(
                 probability_path, candidate_path, threshold=threshold,
                 min_area_m2=min_area_m2, image_path=input_image,
             )
+            if threshold != .20:
+                vectorize_probability(probability_path, output_dir / "cnn" / "cnn_candidates_t020.gpkg",
+                                      threshold=.20, min_area_m2=min_area_m2, image_path=input_image)
         cnn_candidate_count = _feature_count(candidate_path)
-        candidate_shapefile = candidate_path.with_suffix(".shp")
-        if cnn_candidate_count:
-            import geopandas as gpd
-
-            cnn_candidates = gpd.read_file(candidate_path)
-            shapefile_candidates = cnn_candidates.rename(columns={"candidate_id": "cand_id"})
-            shapefile_candidates.to_file(
-                candidate_shapefile, driver="ESRI Shapefile", index=False
-            )
+        candidate_shapefile = _candidate_shapefile(candidate_path, cnn_candidate_count)
         state["cnn"] = {
             "checkpoint": str(checkpoint), "probability_raster": str(probability_path),
+            "label_scheme": label_scheme, "score_classes": str(output_dir / "cnn" / "score_classes"),
+            "score_thresholds": score_classes["thresholds"],
             "raw_candidate_vector": str(candidate_path),
             "raw_candidate_shapefile": str(candidate_shapefile) if cnn_candidate_count else None,
             "candidate_vector": str(candidate_path),
@@ -411,6 +545,7 @@ def run_workflow(
             }
 
         base_outputs = {
+            "rgb_extent": str(rgb_extent),
             "sam_raw_candidate_vector": str(raw_sam),
             "sam_selected_log_polygons": str(sam_selected_vector),
             "sam_refined_log_polygons": str(sam_vector),
@@ -422,6 +557,8 @@ def run_workflow(
                 if evidence_selected_candidate_path is not None else None
             ),
             "cnn_wood_probability_raster": str(probability_path),
+            "cnn_wood_score_classes": str(output_dir / "cnn" / "score_classes" / "wood_score_classes.tif"),
+            "cnn_score_classification": str(output_dir / "cnn" / "score_classes" / "classification.json"),
             "combined_unrefined_candidates_gpkg": str(combined_gpkg),
             "combined_unrefined_candidates_shp": str(combined_shp),
             "combined_evidence_selected_candidates_gpkg": (
@@ -535,6 +672,7 @@ def run_workflow(
             centerline_count=_feature_count(final_lines),
             parameters={
                 "rgb_band_indexes": rgb_indexes,
+                "source_rgb_band_indexes": source_rgb_indexes,
                 "ground_sample_distance_m": ground_sample_distance_m,
                 "pseudo_label_inset_m": inset_m,
                 "provisional_background_ring_m": boundary_ring_m,
@@ -543,6 +681,9 @@ def run_workflow(
                 "training_tile_limit": max_tiles, "batch_size": batch_size,
                 "learning_rate": 0.001, "generalized_cross_entropy_q": 0.7,
                 "pseudo_label_weight": pseudo_weight,
+                "background_label_weight": background_weight, "label_scheme": label_scheme,
+                "compare_label_schemes": compare_label_schemes,
+                "inference_core_px": 256, "inference_stride_px": 192, "inference_halo_px": 64,
                 "cnn_feature_recipe": cnn_feature_recipe,
                 "threshold": threshold, "minimum_candidate_area_m2": min_area_m2,
                 "minimum_object_mean_probability": min_object_probability,

@@ -1,5 +1,7 @@
 # Manuscript methods draft
 
+The complete `deadwoodai workflow` now prepares all three label rasters automatically. It trains the RGB distribution-refined scheme by default. Add `--compare-label-schemes` to train and predict the initial and strict shape-pass schemes as well. See [the full workflow](full_workflow.md) for outputs and settings.
+
 ## RGB pseudo-label refinement and U-Net training
 
 For each study site, SAM-derived candidate polygons were merged where they overlapped or shared an edge, retaining their original boundaries. Polygon-constrained region growth and centerline extraction were used to characterize candidate wood sections. Sections were screened using area, length, width, elongation, circularity, rectangular fill and centerline coverage. The retained sections supplied provisional training regions. Geometry was kept at the image-pixel scale without smoothing or simplification.
@@ -34,7 +36,7 @@ python -m deadwoodai.learning.refinement --image rgb.tif --sections retained_sec
 
 The output directory must be empty. The command writes distribution-refined and strict shape-pass label rasters for both splits, a candidate score raster, section counts and a JSON record of the rules. Sections with insufficient training samples can still be scored. If a fold has no remaining training samples, the command uses the full training proxy model and records the fallback in the JSON. Review such outputs for leakage before using them for evaluation. The supplied training mask remains unknown in the output.
 
-The command starts from the merged and geometrically screened sections. The upstream SAM selection, exact polygon merging and centerline preparation must be supplied separately. The command does not train a network. Use the existing CNN training workflow with the desired training label raster and the `rgb` feature recipe. The separate `rgb_indices` recipe adds channels to the network and constitutes a different experiment.
+The standalone command starts from merged and geometrically screened sections. The complete `workflow` command handles SAM selection, merging, centerline preparation and training automatically. The separate `rgb_indices` recipe adds channels to the network and constitutes a different experiment.
 
 ## Observed results and limitations
 

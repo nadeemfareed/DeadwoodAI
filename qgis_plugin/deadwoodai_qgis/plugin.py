@@ -413,6 +413,24 @@ class WorkflowDialog(QDialog):
                 False,
             ),
             (
+                outputs.get("cnn_wood_score_classes"),
+                "raster",
+                "CNN wood score classes",
+                False,
+            ),
+            (
+                outputs.get("cnn_refined_log_polygons"),
+                "vector",
+                "CNN refined log polygons",
+                False,
+            ),
+            (
+                outputs.get("cnn_refined_centerlines"),
+                "vector",
+                "CNN log centerlines",
+                False,
+            ),
+            (
                 raw.get("vector_gpkg")
                 or outputs.get("unrefined_combined_candidates_gpkg"),
                 "vector",

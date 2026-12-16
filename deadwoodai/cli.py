@@ -422,17 +422,22 @@ def build_parser() -> argparse.ArgumentParser:
     wf.add_argument("--batch-size", type=int, default=4)
     wf.add_argument("--max-tiles", type=int, default=2000,
                     help="Maximum training tiles sampled reproducibly from the labeled scene")
-    wf.add_argument("--inset-m", type=float, default=0.03)
+    wf.add_argument("--label-scheme", choices=["rgb_distribution_refined", "initial", "strict_shape_pass"],
+                    default="rgb_distribution_refined", help="Primary U-Net training label scheme")
+    wf.add_argument("--compare-label-schemes", action="store_true",
+                    help="Also train and predict with the other two label schemes")
+    wf.add_argument("--inset-m", type=float, default=None,
+                    help="Deprecated and unused by the study label schemes")
     wf.add_argument("--background-ring-m", type=float, default=0.4,
                     help="Provisional background ring outside selected SAM log polygons")
     wf.add_argument("--boundary-guard-m", type=float, default=None,
-                    help="Unknown boundary guard in metres (default: one image pixel)")
+                    help="Unknown boundary guard in metres (default: 0.03)")
     wf.add_argument("--pseudo-weight", type=float, default=0.5)
     wf.add_argument("--cnn-feature-recipe", choices=["rgb", "rgb_indices"], default="rgb",
                     help="U-Net inputs; rgb_indices adds ExG, VARI and brightness from RGB")
-    wf.add_argument("--background-weight", type=float, default=0.5,
+    wf.add_argument("--background-weight", type=float, default=1.0,
                     help="Weight for automatically generated provisional background pixels")
-    wf.add_argument("--threshold", type=float, default=0.5)
+    wf.add_argument("--threshold", type=float, default=0.35)
     wf.add_argument("--min-area-m2", type=float, default=0.0)
     wf.add_argument(
         "--min-object-probability", type=float, default=None,
@@ -448,7 +453,7 @@ def build_parser() -> argparse.ArgumentParser:
             "SAM log selection still runs to create CNN training labels."
         ),
     )
-    wf.add_argument("--seed", type=int, default=27)
+    wf.add_argument("--seed", type=int, default=32)
     wf.add_argument("--grid-cell-m", type=float, default=10.0)
     wf.add_argument("--no-ripley", action="store_true",
                     help="Skip Ripley's K in spatial CWD reports")
@@ -940,6 +945,7 @@ def main() -> int:
             min_object_probability=args.min_object_probability, seed=args.seed,
             grid_cell_m=args.grid_cell_m, ripley=not args.no_ripley,
             refine_outputs=not args.skip_refinement,
+            label_scheme=args.label_scheme, compare_label_schemes=args.compare_label_schemes,
         )
         print(f"\n[{result['status'].upper()}] Workflow {result['status']}")
         print(f"  Output   : {args.output.expanduser().resolve()}")

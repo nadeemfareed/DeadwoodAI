@@ -24,6 +24,8 @@ from scipy.optimize import minimize
 from scipy.special import expit
 from shapely.geometry import mapping, shape
 
+from .labels import rgb_bands
+
 FEATURES = ("R", "G", "B", "r_chroma", "g_chroma", "ExG", "VARI", "NGBDI", "brightness")
 RULES = dict(area_min_m2=1.0, line_length_min_m=2.0, width_max_m=1.5,
              elongation_min=6.0, circularity_max=0.25, rectangle_fill_min=0.35,
@@ -189,6 +191,7 @@ def refine(image_path, sections_path, lines_path, full_path, train_path, output_
         if sections.crs != image.crs or lines.crs != image.crs:
             raise ValueError("Vector and raster CRS must match")
         px = image.transform.a
+        bands = rgb_bands(image)
         pad = max(4, math.ceil(.5/px))
         extent = Window(0, 0, image.width, image.height)
 
@@ -215,8 +218,8 @@ def refine(image_path, sections_path, lines_path, full_path, train_path, output_
                 continue
             active.append(row)
             target = train.read(1, window=win)
-            rgb = image.read((1, 2, 3), window=win)
-            valid = np.all(image.read_masks((1, 2, 3), window=win) > 0, axis=0)
+            rgb = image.read(bands, window=win)
+            valid = np.all(image.read_masks(bands, window=win) > 0, axis=0)
             pos = np.flatnonzero(core & (target == 1) & valid)
             neg = np.flatnonzero(ndi.binary_dilation(inside, iterations=pad) & ~inside
                                  & (target == 0) & valid)
@@ -246,10 +249,10 @@ def refine(image_path, sections_path, lines_path, full_path, train_path, output_
                 rasterio.open(out/"labels_full.tif", "r+") as dst:
             for row in active:
                 win, inside, line, _ = local(row)
-                rgb = image.read((1, 2, 3), window=win)
+                rgb = image.read(bands, window=win)
                 fold = spatial_fold(row.geometry)
                 prob = predict_proxy(rgb_features(rgb), models.get(fold, final))
-                valid = np.all(image.read_masks((1, 2, 3), window=win) > 0, axis=0)
+                valid = np.all(image.read_masks(bands, window=win) > 0, axis=0)
                 grown = grow_from_line(inside & valid, line, prob)
                 a = dst.read(1, window=win)
                 a[inside & (a == 1)] = 255
@@ -273,7 +276,7 @@ def refine(image_path, sections_path, lines_path, full_path, train_path, output_
         writer.writerows(report_rows)
     report = dict(features=FEATURES, rules=RULES, seed_threshold=.35, growth_threshold=.55,
                   proxy_samples=len(y), spatial_cell_m=50, folds=5,
-                  cross_fitted_folds=sorted(models), fallback_folds=sorted(set(group)-set(models)),
+                  cross_fitted_folds=sorted(models), fallback_folds=list(map(int, sorted(set(group)-set(models)))),
                   strict_shape_pass=strict_counts, note="Proxy labels and scores are unverified.")
     (out/"refinement.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
     return report
