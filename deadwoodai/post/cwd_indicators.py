@@ -367,6 +367,17 @@ class LayerOutputs:
     per_feature_csv: Path
     figs: Dict[str, Path]
 
+
+def _empty_layer_outputs(layer_name: str, out_dir: Path, is_lines: bool) -> Tuple[LayerOutputs, Dict[str, float]]:
+    """Write an empty per-feature table and an explicit zero-feature summary."""
+    columns = ["length_m", "azimuth_deg_0_180"] if is_lines else [
+        "area_m2", "perimeter_m", "length_m", "width_m", "aspect_L_over_W",
+        "azimuth_deg_0_180", "volume_proxy_m3",
+    ]
+    per_feature_csv = Path(out_dir) / f"cwd_metrics_{layer_name}.csv"
+    pd.DataFrame(columns=columns).to_csv(per_feature_csv, index=False)
+    return LayerOutputs(layer_name, per_feature_csv, {}), {"layer": layer_name, "n_features": 0}
+
 def compute_metrics_for_centerlines(
     gdf_lines: gpd.GeoDataFrame,
     layer_name: str,
@@ -915,14 +926,26 @@ def run(
     outputs = []
     summaries = []
 
-    out1, sum1 = compute_metrics_for_polygons(gdf_merged, "logs_merged", out_dir, grid_cell_m=grid_cell_m, ripley=ripley)
-    outputs.append(out1); summaries.append(sum1)
+    if gdf_merged.empty:
+        out1, sum1 = _empty_layer_outputs("logs_merged", out_dir, is_lines=False)
+    else:
+        out1, sum1 = compute_metrics_for_polygons(gdf_merged, "logs_merged", out_dir, grid_cell_m=grid_cell_m, ripley=ripley)
+    outputs.append(out1)
+    summaries.append(sum1)
 
-    out2, sum2 = compute_metrics_for_polygons(gdf_straight, "logs_merged_straightened", out_dir, grid_cell_m=grid_cell_m, ripley=ripley)
-    outputs.append(out2); summaries.append(sum2)
+    if gdf_straight.empty:
+        out2, sum2 = _empty_layer_outputs("logs_merged_straightened", out_dir, is_lines=False)
+    else:
+        out2, sum2 = compute_metrics_for_polygons(gdf_straight, "logs_merged_straightened", out_dir, grid_cell_m=grid_cell_m, ripley=ripley)
+    outputs.append(out2)
+    summaries.append(sum2)
 
-    out3, sum3 = compute_metrics_for_centerlines(gdf_lines, "logs_centerlines", out_dir, grid_cell_m=grid_cell_m, ripley=ripley)
-    outputs.append(out3); summaries.append(sum3)
+    if gdf_lines.empty:
+        out3, sum3 = _empty_layer_outputs("logs_centerlines", out_dir, is_lines=True)
+    else:
+        out3, sum3 = compute_metrics_for_centerlines(gdf_lines, "logs_centerlines", out_dir, grid_cell_m=grid_cell_m, ripley=ripley)
+    outputs.append(out3)
+    summaries.append(sum3)
 
     # Summary CSV
     summary_df = pd.DataFrame(summaries)

@@ -356,7 +356,20 @@ def run_pipeline(
     print(f"Reading input: {in_path}")
     gdf = read_vector(in_path)
     if gdf is None or gdf.empty:
-        raise ValueError("Input has 0 features.")
+        crs = gdf.crs if gdf is not None else None
+        empty_polygons = gpd.GeoDataFrame(
+            {"geometry": gpd.GeoSeries([], crs=crs)}, geometry="geometry", crs=crs
+        )
+        empty_lines = gpd.GeoDataFrame(
+            {"geometry": gpd.GeoSeries([], crs=crs)}, geometry="geometry", crs=crs
+        )
+        write_shp(empty_polygons, out_dir / "raw_metrics_cleaned.shp")
+        write_shp(empty_polygons, out_dir / "logs_only.shp")
+        write_shp(empty_polygons, out_dir / "logs_merged.shp")
+        write_shp(empty_polygons, out_dir / "logs_merged_straightened.shp")
+        write_shp(empty_lines, out_dir / "logs_centerlines.shp")
+        print("Input has no polygon candidates. Wrote empty GIS output layers.")
+        return
 
     gdf = _keep_polygons(gdf)
     if gdf.empty:
