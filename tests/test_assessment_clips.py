@@ -9,9 +9,9 @@ import rasterio
 import fiona
 from rasterio.transform import from_origin
 from rasterio.windows import Window
-from shapely.geometry import LineString, mapping, shape
+from shapely.geometry import LineString, box, mapping, shape
 
-from deadwoodai.assessment.clips import candidates, clip_lines, clip_raster, prepare, select_windows
+from deadwoodai.assessment.clips import candidates, clip_lines, clip_polygons, clip_raster, prepare, select_windows
 
 
 class ClipExportTest(unittest.TestCase):
@@ -31,6 +31,18 @@ class ClipExportTest(unittest.TestCase):
             clip_lines(root/"source.gpkg", (10, 10, 12, 12), crs, root/"empty.gpkg")
             with fiona.open(root/"empty.gpkg", layer="lines") as src:
                 self.assertEqual(len(src), 0)
+            clip_lines(root/"source.gpkg", (0, 0, 2, 2), crs, root/"lines.shp")
+            with fiona.open(root/"lines.shp") as src:
+                self.assertEqual(shape(next(iter(src))["geometry"]).length, 2)
+            with fiona.open(root/"poly.gpkg", "w", driver="GPKG", crs_wkt=crs.to_wkt(),
+                            schema={"geometry": "Polygon", "properties": {"candidate_id": "int"}}) as dst:
+                dst.write({"geometry": mapping(box(-1, -1, 1, 1)), "properties": {"candidate_id": 9}})
+            clip_polygons(root/"poly.gpkg", (0, 0, 2, 2), crs, root/"poly.shp")
+            with fiona.open(root/"poly.shp") as src:
+                feature = next(iter(src))
+                self.assertEqual(feature["properties"]["cand_id"], 9)
+                self.assertEqual(shape(feature["geometry"]).area, 1)
+            self.assertTrue((root/"poly.fields.json").exists())
             profile = dict(driver="GTiff", width=4, height=4, count=1, dtype="uint8",
                            crs=crs, transform=from_origin(0, 4, 1, 1), nodata=255)
             with rasterio.open(root/"stage.tif", "w", **profile) as dst:

@@ -6,6 +6,7 @@ import csv
 import json
 import math
 import shutil
+import tempfile
 from pathlib import Path
 
 import fiona
@@ -16,6 +17,10 @@ from rasterio.enums import Resampling
 from rasterio.warp import transform_bounds
 from rasterio.windows import Window
 from shapely.geometry import LineString, MultiLineString, MultiPolygon, Polygon, box, mapping
+try:
+    from .shapefile_io import write_shapefile
+except ImportError:
+    from shapefile_io import write_shapefile
 
 LEVELS = ("low", "medium", "high")
 
@@ -136,6 +141,13 @@ def clip_polygons(source, bounds, crs, output):
     """Clip polygon features to the exact raster window and preserve source attributes."""
     if source is None:
         return
+    output = Path(output)
+    if output.suffix.lower() == ".shp":
+        with tempfile.TemporaryDirectory() as tmp:
+            intermediate = Path(tmp) / "polygons.gpkg"
+            clip_polygons(source, bounds, crs, intermediate)
+            write_shapefile(intermediate, output)
+        return
     with fiona.open(source) as src:
         if not src.crs:
             raise ValueError(f"Missing vector CRS: {source}")
@@ -182,6 +194,13 @@ def _line_parts(geom):
 
 def clip_lines(source, bounds, crs, output):
     """Clip centerlines to the raster window and preserve source attributes."""
+    output = Path(output)
+    if output.suffix.lower() == ".shp":
+        with tempfile.TemporaryDirectory() as tmp:
+            intermediate = Path(tmp) / "lines.gpkg"
+            clip_lines(source, bounds, crs, intermediate)
+            write_shapefile(intermediate, output)
+        return
     with fiona.open(source) as src:
         if not src.crs:
             raise ValueError(f"Missing vector CRS: {source}")
@@ -223,13 +242,13 @@ def clip_raster(source, score, win, valid, output):
 
 
 POLYGON_STAGES = (
-    ("sam", "sam_polygons.gpkg"), ("unet", "unet_polygons.gpkg"),
-    ("unet_raw", "unet_raw_t035.gpkg"), ("sam_candidates", "sam_candidates.gpkg"),
-    ("sam_selected", "sam_selected_parts.gpkg"), ("sam_straightened", "sam_straightened.gpkg"),
-    ("unet_straightened", "unet_straightened.gpkg"), ("unet_raw020", "unet_raw_t020.gpkg"),
+    ("sam", "sam_polygons.shp"), ("unet", "unet_polygons.shp"),
+    ("unet_raw", "unet_raw_t035.shp"), ("sam_candidates", "sam_candidates.shp"),
+    ("sam_selected", "sam_selected_parts.shp"), ("sam_straightened", "sam_straightened.shp"),
+    ("unet_straightened", "unet_straightened.shp"), ("unet_raw020", "unet_raw_t020.shp"),
 )
-LINE_STAGES = (("sam_centerlines", "sam_centerlines.gpkg"),
-               ("unet_centerlines", "unet_centerlines.gpkg"))
+LINE_STAGES = (("sam_centerlines", "sam_centerlines.shp"),
+               ("unet_centerlines", "unet_centerlines.shp"))
 RASTER_STAGES = (("classes", "unet_classes_jenks.tif"),
                  ("mask020", "unet_mask_t020.tif"), ("mask035", "unet_mask_t035.tif"))
 
