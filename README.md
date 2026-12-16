@@ -24,7 +24,7 @@ The same metadata are in [CITATION.cff](CITATION.cff), which GitHub uses to prov
 
 **DeadwoodAI** maps downed deadwood (coarse woody debris, including fallen logs and branches) from georeferenced aerial imagery. The local-image workflow uses Segment Anything (SAM) to create candidate masks, GIS selection to derive pseudo-labels, a compact U-Net to learn pixel-wise wood probabilities, and GIS refinement to produce log polygons, centerlines, and summaries. It targets downed material, not standing dead trees.
 
-The public repository includes the software and a small illustrative processing figure. Study orthomosaics, SAM annotations, trained weights, and full-resolution outputs are not included. Provide your own input imagery; the workflow downloads the pretrained SAM checkpoint on first use.
+The repository includes the software, study documentation and illustrative figure panels. Study orthomosaics, SAM annotations, trained weights, and full-resolution outputs are not included. Provide your own input imagery; the workflow downloads the pretrained SAM checkpoint on first use.
 
 ## Test imagery
 
@@ -154,17 +154,19 @@ deadwoodai workflow --input path/to/orthomosaic_rgb.tif --output results/site_01
 
 SAM log selection still runs in this mode because its polygons are used to create the CNN training labels. The raw CNN and combined candidate vectors remain available; the selected/refined CNN and combined products are not created.
 
-`workflow_manifest.json` records the inputs, selected label source, settings, output locations, and completion status. If SAM finds no selected logs, the manifest records the condition and the CNN stage is skipped.
+`workflow_manifest.json` records the inputs, selected label source, settings, output locations, and completion status. It also records total elapsed time and per-stage wall-clock durations in seconds for stages that ran. If SAM finds no selected logs, the manifest records the condition and the CNN stage is skipped.
 
 ## Interpretation and accuracy assessment
 
 The CNN is trained from SAM-derived pseudo-labels on the same image it predicts. These outputs are useful for mapping and workflow comparison, but they are **not an independent accuracy assessment** and the self-trained model may reproduce errors in its pseudo-labels. Report accuracy only after comparison with independently reviewed reference annotations. DeadwoodAI provides separate assessment commands; see `deadwoodai assess --help`.
 
-## Example processing figure
+## Study examples and documentation
 
-![Examples of processing stages from study imagery](docs/images/real_uav_processing_stages_10m.png)
+![Matched RGB and U-Net wood-score examples across the primary study sites](docs/images/study_site_rgb_wood_scores.png)
 
-Each row shows the same 10 m × 10 m image window across input imagery and processing stages. Examples illustrate the software output and are not independent validation samples. The source study imagery and layers are not distributed here.
+Each site is shown with a matched 30 m × 30 m RGB window and continuous U-Net wood scores. The 0–1 scores are uncalibrated. Examples were selected to illustrate a range of scores and do not provide independent accuracy estimates.
+
+The [study documentation](docs/study/README.md) covers the ten sites, acquisition metadata, processing settings, [visual benchmarking](docs/study/assessment.md), descriptive results and timing estimates. The [Figure 5 comparison](docs/images/study_figure_5.png) illustrates SAM–GIS detections and continuous U-Net scores over the same area. Full study imagery and GIS products remain in the study archive.
 
 ## License
 

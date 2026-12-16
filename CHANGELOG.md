@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Documented the ten study sites, visual assessment, descriptive results and historical timing estimates.
+- Added per-stage and total elapsed wall-clock timing to new workflow manifests.
+
 ## 0.3.1 - 2026-12-11
 
 - Added a CNN-specific conservative GIS profile so irregular and fragmented CWD candidates are not eliminated by the legacy strict shape gate; SAM label selection keeps its existing profile.

@@ -1,0 +1,73 @@
+﻿site,stage,span_seconds,start_utc,end_utc,status,basis
+Lubrecht_RGB,SAM segmentation and selection,1365.6,2026-12-16T08:16:10.190000+00:00,2026-12-16T08:38:55.742879+00:00,approximate,SAM directory creation to processing manifest created_utc
+Lubrecht_RGB,Label preparation and RGB refinement,303.6,2026-12-16T08:39:06.370000+00:00,2026-12-16T08:44:10+00:00,approximate,Label directory creation to refinement JSON modification
+Lubrecht_RGB,U-Net training,135.3,2026-12-16T10:31:12.690000+00:00,2026-12-16T10:33:28+00:00,approximate,Training manifest creation to final training history write
+Lubrecht_RGB,U-Net inference and score write,208.5,2026-12-16T10:33:27.500000+00:00,2026-12-16T10:36:56+00:00,approximate,Score TIFF creation to last modification; may include masking and writing
+Lubrecht_RGB,GIS and completion,4803.8,2026-12-16T10:37:10.010000+00:00,2026-12-16T11:57:13.820000+00:00,approximate,GIS directory creation to completion marker creation
+Lubrecht_RGB,Overall observed span,13263.6,2026-12-16T08:16:10.190000+00:00,2026-12-16T11:57:13.820000+00:00,approximate,SAM directory creation to completion marker creation
+Sycan_Grass,SAM segmentation and selection,802.4,2026-12-16T08:38:59.160000+00:00,2026-12-16T08:52:21.517710+00:00,approximate,SAM directory creation to processing manifest created_utc
+Sycan_Grass,Label preparation and RGB refinement,199.7,2026-12-16T08:52:24.350000+00:00,2026-12-16T08:55:44+00:00,approximate,Label directory creation to refinement JSON modification
+Sycan_Grass,U-Net training,85.4,2026-12-16T10:40:22.600000+00:00,2026-12-16T10:41:48+00:00,approximate,Training manifest creation to final training history write
+Sycan_Grass,U-Net inference and score write,74.0,2026-12-16T10:41:47.960000+00:00,2026-12-16T10:43:02+00:00,approximate,Score TIFF creation to last modification; may include masking and writing
+Sycan_Grass,GIS and completion,2812.3,2026-12-16T11:16:51.520000+00:00,2026-12-16T12:03:43.830000+00:00,approximate,GIS directory creation to completion marker creation
+Sycan_Grass,Overall observed span,12284.7,2026-12-16T08:38:59.160000+00:00,2026-12-16T12:03:43.830000+00:00,approximate,SAM directory creation to completion marker creation
+TH_A,SAM segmentation and selection,366.2,2026-12-16T08:52:23.830000+00:00,2026-12-16T08:58:30.003346+00:00,approximate,SAM directory creation to processing manifest created_utc
+TH_A,Label preparation and RGB refinement,147.3,2026-12-16T08:58:42.730000+00:00,2026-12-16T09:01:10+00:00,approximate,Label directory creation to refinement JSON modification
+TH_A,U-Net training,87.3,2026-12-16T10:43:10.690000+00:00,2026-12-16T10:44:38+00:00,approximate,Training manifest creation to final training history write
+TH_A,U-Net inference and score write,61.2,2026-12-16T10:44:36.750000+00:00,2026-12-16T10:45:38+00:00,approximate,Score TIFF creation to last modification; may include masking and writing
+TH_A,GIS and completion,1776.0,2026-12-16T11:16:51.750000+00:00,2026-12-16T11:46:27.750000+00:00,approximate,GIS directory creation to completion marker creation
+TH_A,Overall observed span,10443.9,2026-12-16T08:52:23.830000+00:00,2026-12-16T11:46:27.750000+00:00,approximate,SAM directory creation to completion marker creation
+5cd,SAM segmentation and selection,497.1,2026-12-16T08:58:31.600000+00:00,2026-12-16T09:06:48.709640+00:00,approximate,SAM directory creation to processing manifest created_utc
+5cd,Label preparation and RGB refinement,386.6,2026-12-16T09:06:53.430000+00:00,2026-12-16T09:13:20+00:00,approximate,Label directory creation to refinement JSON modification
+5cd,U-Net training,90.9,2026-12-16T10:37:05.090000+00:00,2026-12-16T10:38:36+00:00,approximate,Training manifest creation to final training history write
+5cd,U-Net inference and score write,98.0,2026-12-16T10:38:35.950000+00:00,2026-12-16T10:40:14+00:00,approximate,Score TIFF creation to last modification; may include masking and writing
+5cd,GIS and completion,3468.8,2026-12-16T10:40:25.340000+00:00,2026-12-16T11:38:14.110000+00:00,approximate,GIS directory creation to completion marker creation
+5cd,Overall observed span,9582.5,2026-12-16T08:58:31.600000+00:00,2026-12-16T11:38:14.110000+00:00,approximate,SAM directory creation to completion marker creation
+6b3,SAM segmentation and selection,1873.9,2026-12-16T09:06:54.940000+00:00,2026-12-16T09:38:08.839495+00:00,approximate,SAM directory creation to processing manifest created_utc
+6b3,Label preparation and RGB refinement,274.0,2026-12-16T09:38:20.040000+00:00,2026-12-16T09:42:54+00:00,approximate,Label directory creation to refinement JSON modification
+6b3,U-Net training,217.9,2026-12-16T09:43:20.080000+00:00,2026-12-16T09:46:58+00:00,approximate,Training manifest creation to final training history write
+6b3,U-Net inference and score write,2639.6,2026-12-16T09:46:56.440000+00:00,2026-12-16T10:30:56+00:00,approximate,Score TIFF creation to last modification; may include masking and writing
+6b3,GIS and completion,6692.2,2026-12-16T10:31:06.710000+00:00,2026-12-16T12:22:38.950000+00:00,approximate,GIS directory creation to completion marker creation
+6b3,Overall observed span,11744.0,2026-12-16T09:06:54.940000+00:00,2026-12-16T12:22:38.950000+00:00,approximate,SAM directory creation to completion marker creation
+Franza,SAM segmentation and selection,9440.8,2026-12-15T20:41:13.690000+00:00,2026-12-15T23:18:34.447913+00:00,approximate,SAM directory creation to processing manifest created_utc
+Franza,Label preparation and RGB refinement,386.7,2026-12-15T23:18:47.280000+00:00,2026-12-15T23:25:14+00:00,approximate,Label directory creation to refinement JSON modification
+Franza,U-Net training,1331.1,2026-12-15T23:54:30.910000+00:00,2026-12-16T00:16:42+00:00,approximate,Training manifest creation to final training history write
+Franza,U-Net inference and score write,2509.9,2026-12-16T00:16:42.080000+00:00,2026-12-16T00:58:32+00:00,approximate,Score TIFF creation to last modification; may include masking and writing
+Franza,GIS and completion,2448.6,2026-12-16T00:17:54.850000+00:00,2026-12-16T00:58:43.450000+00:00,approximate,GIS directory creation to completion marker creation
+Franza,Overall observed span,15449.8,2026-12-15T20:41:13.690000+00:00,2026-12-16T00:58:43.450000+00:00,approximate,SAM directory creation to completion marker creation
+Lana,SAM segmentation and selection,1761.7,2026-12-15T23:18:34.500000+00:00,2026-12-15T23:47:56.166077+00:00,approximate,SAM directory creation to processing manifest created_utc
+Lana,Label preparation and RGB refinement,381.6,2026-12-15T23:48:00.410000+00:00,2026-12-15T23:54:22+00:00,approximate,Label directory creation to refinement JSON modification
+Lana,U-Net training,1029.0,2026-12-16T00:58:45.010000+00:00,2026-12-16T01:15:54+00:00,approximate,Training manifest creation to final training history write
+Lana,U-Net inference and score write,1722.4,2026-12-16T01:15:53.630000+00:00,2026-12-16T01:44:36+00:00,approximate,Score TIFF creation to last modification; may include masking and writing
+Lana,GIS and completion,1818.2,2026-12-16T01:16:25+00:00,2026-12-16T01:46:43.220000+00:00,approximate,GIS directory creation to completion marker creation
+Lana,Overall observed span,8888.7,2026-12-15T23:18:34.500000+00:00,2026-12-16T01:46:43.220000+00:00,approximate,SAM directory creation to completion marker creation
+Kals,SAM segmentation and selection,456.8,2026-12-16T02:25:48.830000+00:00,2026-12-16T02:33:25.581770+00:00,approximate,SAM directory creation to processing manifest created_utc
+Kals,Label preparation and RGB refinement,71.1,2026-12-16T02:33:32.920000+00:00,2026-12-16T02:34:44+00:00,approximate,Label directory creation to refinement JSON modification
+Kals,U-Net training,292.2,2026-12-16T03:50:25.820000+00:00,2026-12-16T03:55:18+00:00,approximate,Training manifest creation to final training history write
+Kals,U-Net inference and score write,,2026-12-16T03:55:16.610000+00:00,2026-12-16T12:56:32+00:00,unavailable_inconsistent_timestamps,Score TIFF creation to last modification; may include masking and writing
+Kals,GIS and completion,2627.3,2026-12-16T03:55:34.750000+00:00,2026-12-16T04:39:22.070000+00:00,approximate,GIS directory creation to completion marker creation
+Kals,Overall observed span,8013.2,2026-12-16T02:25:48.830000+00:00,2026-12-16T04:39:22.070000+00:00,approximate,SAM directory creation to completion marker creation
+Caore,SAM segmentation and selection,558.4,2026-12-16T02:05:58.130000+00:00,2026-12-16T02:15:16.517130+00:00,approximate,SAM directory creation to processing manifest created_utc
+Caore,Label preparation and RGB refinement,56.8,2026-12-16T02:21:49.170000+00:00,2026-12-16T02:22:46+00:00,approximate,Label directory creation to refinement JSON modification
+Caore,U-Net training,253.2,2026-12-16T02:54:08.790000+00:00,2026-12-16T02:58:22+00:00,approximate,Training manifest creation to final training history write
+Caore,U-Net inference and score write,17.9,2026-12-16T02:58:22.060000+00:00,2026-12-16T02:58:40+00:00,approximate,Score TIFF creation to last modification; may include masking and writing
+Caore,GIS and completion,837.1,2026-12-16T02:58:39.090000+00:00,2026-12-16T03:12:36.170000+00:00,approximate,GIS directory creation to completion marker creation
+Caore,Overall observed span,3998.0,2026-12-16T02:05:58.130000+00:00,2026-12-16T03:12:36.170000+00:00,approximate,SAM directory creation to completion marker creation
+Molina,SAM segmentation and selection,632.3,2026-12-16T02:15:16.520000+00:00,2026-12-16T02:25:48.831202+00:00,approximate,SAM directory creation to processing manifest created_utc
+Molina,Label preparation and RGB refinement,183.2,2026-12-16T02:26:00.830000+00:00,2026-12-16T02:29:04+00:00,approximate,Label directory creation to refinement JSON modification
+Molina,U-Net training,543.0,2026-12-16T03:12:36.970000+00:00,2026-12-16T03:21:40+00:00,approximate,Training manifest creation to final training history write
+Molina,U-Net inference and score write,,2026-12-16T03:21:38.720000+00:00,2026-12-16T12:58:46+00:00,unavailable_inconsistent_timestamps,Score TIFF creation to last modification; may include masking and writing
+Molina,GIS and completion,1704.7,2026-12-16T03:22:00.500000+00:00,2026-12-16T03:50:25.150000+00:00,approximate,GIS directory creation to completion marker creation
+Molina,Overall observed span,5708.6,2026-12-16T02:15:16.520000+00:00,2026-12-16T03:50:25.150000+00:00,approximate,SAM directory creation to completion marker creation
+ALS,SAM segmentation and selection,36.7,2026-12-16T02:33:25.580000+00:00,2026-12-16T02:34:02.273354+00:00,approximate,SAM directory creation to processing manifest created_utc
+ALS,Label preparation and RGB refinement,2.2,2026-12-16T02:34:43.800000+00:00,2026-12-16T02:34:46+00:00,approximate,Label directory creation to refinement JSON modification
+ALS,U-Net training,11.6,2026-12-16T04:39:22.360000+00:00,2026-12-16T04:39:34+00:00,approximate,Training manifest creation to final training history write
+ALS,U-Net inference and score write,2.2,2026-12-16T04:39:33.770000+00:00,2026-12-16T04:39:36+00:00,approximate,Score TIFF creation to last modification; may include masking and writing
+ALS,GIS and completion,2416.5,2026-12-16T04:39:34.970000+00:00,2026-12-16T05:19:51.430000+00:00,approximate,GIS directory creation to completion marker creation
+ALS,Overall observed span,9985.9,2026-12-16T02:33:25.580000+00:00,2026-12-16T05:19:51.430000+00:00,approximate,SAM directory creation to completion marker creation
+UAS,SAM segmentation and selection,1119.7,2026-12-16T02:34:02.270000+00:00,2026-12-16T02:52:41.965737+00:00,approximate,SAM directory creation to processing manifest created_utc
+UAS,Label preparation and RGB refinement,79.5,2026-12-16T02:52:46.550000+00:00,2026-12-16T02:54:06+00:00,approximate,Label directory creation to refinement JSON modification
+UAS,U-Net training,417.3,2026-12-16T05:19:52.650000+00:00,2026-12-16T05:26:50+00:00,approximate,Training manifest creation to final training history write
+UAS,U-Net inference and score write,38.5,2026-12-16T05:26:49.540000+00:00,2026-12-16T05:27:28+00:00,approximate,Score TIFF creation to last modification; may include masking and writing
+UAS,GIS and completion,879.3,2026-12-16T05:27:29.520000+00:00,2026-12-16T05:42:08.830000+00:00,approximate,GIS directory creation to completion marker creation
+UAS,Overall observed span,11286.6,2026-12-16T02:34:02.270000+00:00,2026-12-16T05:42:08.830000+00:00,approximate,SAM directory creation to completion marker creation

@@ -4,10 +4,32 @@ from __future__ import annotations
 import json
 import math
 import re
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
+from time import perf_counter
 
 from deadwoodai import __version__
+
+
+@contextmanager
+def _timed_stage(state: dict, name: str):
+    """Record wall-clock stage duration, including failed stages."""
+    started = datetime.now(timezone.utc).isoformat()
+    tick = perf_counter()
+    status = "complete"
+    try:
+        yield
+    except BaseException:
+        status = "failed"
+        raise
+    finally:
+        state["timing"]["stages"][name] = {
+            "started_utc": started,
+            "finished_utc": datetime.now(timezone.utc).isoformat(),
+            "elapsed_seconds": perf_counter() - tick,
+            "status": status,
+        }
 
 
 def _write_manifest(path: Path, value: dict) -> None:
@@ -186,11 +208,13 @@ def run_workflow(
 
     output_dir.mkdir(parents=True, exist_ok=True)
     started = datetime.now(timezone.utc).isoformat()
+    total_tick = perf_counter()
     manifest_path = output_dir / "workflow_manifest.json"
     state = {
         "deadwoodai_version": __version__, "created_utc": started,
         "input_image": str(input_image), "output_dir": str(output_dir),
         "status": "running", "stage": "preflight",
+        "timing": {"stages": {}},
     }
     _write_manifest(manifest_path, state)
 
@@ -217,7 +241,8 @@ def run_workflow(
         state.update(stage="sam_segmentation_and_log_selection")
         _write_manifest(manifest_path, state)
         sam_dir = output_dir / "sam"
-        sam_result = run_sam(input_image, sam_dir, device=device, run_analysis=False)
+        with _timed_stage(state, "sam_segmentation_and_log_selection"):
+            sam_result = run_sam(input_image, sam_dir, device=device, run_analysis=False)
         sam_vector = Path(sam_result["post_output_dir"]) / "logs_merged_straightened.shp"
         if _feature_count(sam_vector) == 0:
             sam_vector = sam_vector.with_name("logs_merged.shp")
@@ -267,20 +292,22 @@ def run_workflow(
 
         state.update(stage="prepare_sam_pseudo_labels", training_labels=str(training_dir / "labels"))
         _write_manifest(manifest_path, state)
-        dataset_path = prepare_labels(
-            source_manifest, training_dir / "labels", inset_m=inset_m,
-            boundary_ring_m=boundary_ring_m, boundary_guard_m=guard_m,
-        )
+        with _timed_stage(state, "prepare_sam_pseudo_labels"):
+            dataset_path = prepare_labels(
+                source_manifest, training_dir / "labels", inset_m=inset_m,
+                boundary_ring_m=boundary_ring_m, boundary_guard_m=guard_m,
+            )
 
         model_dir = training_dir / "model"
         state.update(stage="train_same_image_unet", dataset=str(dataset_path), model_dir=str(model_dir))
         _write_manifest(manifest_path, state)
-        checkpoint = train(
-            dataset_path, model_dir, epochs=epochs, tile_size=tile_size,
-            batch_size=batch_size, base_channels=16, learning_rate=0.001,
-            q=0.7, pseudo_weight=pseudo_weight, device=cnn_device, seed=seed,
-            pseudo_only=True, max_tiles=max_tiles,
-        )
+        with _timed_stage(state, "train_same_image_unet"):
+            checkpoint = train(
+                dataset_path, model_dir, epochs=epochs, tile_size=tile_size,
+                batch_size=batch_size, base_channels=16, learning_rate=0.001,
+                q=0.7, pseudo_weight=pseudo_weight, device=cnn_device, seed=seed,
+                pseudo_only=True, max_tiles=max_tiles,
+            )
         with rasterio.open(input_image) as source:
             target_crs = source.crs
 
@@ -288,16 +315,18 @@ def run_workflow(
         state.update(stage="full_image_cnn_inference", checkpoint=str(checkpoint),
                      probability_raster=str(probability_path), cnn_device=cnn_device)
         _write_manifest(manifest_path, state)
-        predict_cnn(input_image, checkpoint, probability_path, device=cnn_device,
-                    tile_size=tile_size, halo=max(0, min(16, tile_size // 4)))
+        with _timed_stage(state, "full_image_cnn_inference"):
+            predict_cnn(input_image, checkpoint, probability_path, device=cnn_device,
+                        tile_size=tile_size, halo=max(0, min(16, tile_size // 4)))
 
         candidate_path = output_dir / "cnn" / "cnn_candidates.gpkg"
         state.update(stage="cnn_vectorization", cnn_candidate_vector=str(candidate_path))
         _write_manifest(manifest_path, state)
-        vectorize_probability(
-            probability_path, candidate_path, threshold=threshold,
-            min_area_m2=min_area_m2, image_path=input_image,
-        )
+        with _timed_stage(state, "cnn_vectorization"):
+            vectorize_probability(
+                probability_path, candidate_path, threshold=threshold,
+                min_area_m2=min_area_m2, image_path=input_image,
+            )
         cnn_candidate_count = _feature_count(candidate_path)
         candidate_shapefile = candidate_path.with_suffix(".shp")
         if cnn_candidate_count:
@@ -421,7 +450,8 @@ def run_workflow(
         _write_manifest(manifest_path, state)
         cnn_refinement_count = _feature_count(cnn_refinement_input)
         if cnn_refinement_count:
-            _run_geometry_refinement(cnn_refinement_input, cnn_refined_dir, input_image, profile)
+            with _timed_stage(state, "cnn_geometry_refinement"):
+                _run_geometry_refinement(cnn_refinement_input, cnn_refined_dir, input_image, profile)
             cnn_selected_vector = cnn_refined_dir / "logs_only.shp"
             cnn_refined_vector = cnn_refined_dir / "logs_merged_straightened.shp"
             cnn_centerlines = cnn_refined_dir / "logs_centerlines.shp"
@@ -448,7 +478,8 @@ def run_workflow(
         final_dir.mkdir(parents=True)
         state.update(stage="gis_geometry_refinement", final_products=str(final_dir))
         _write_manifest(manifest_path, state)
-        _run_geometry_refinement(combined_refinement_input, final_dir, input_image, profile)
+        with _timed_stage(state, "combined_geometry_refinement"):
+            _run_geometry_refinement(combined_refinement_input, final_dir, input_image, profile)
 
         report_dir = output_dir / "reports"
         state.update(stage="deadwood_and_cwd_reporting", reports=str(report_dir))
@@ -457,16 +488,17 @@ def run_workflow(
         final_lines = final_dir / "logs_centerlines.shp"
         final_merged = final_dir / "logs_merged.shp"
         final_count = _feature_count(final_polygons)
-        if final_count:
-            from deadwoodai.post.cwd_indicators import run as run_cwd
-            from deadwoodai.post.stats_and_viz import run_stats
+        with _timed_stage(state, "deadwood_and_cwd_reporting"):
+            if final_count:
+                from deadwoodai.post.cwd_indicators import run as run_cwd
+                from deadwoodai.post.stats_and_viz import run_stats
 
-            run_stats(final_dir, report_dir=report_dir / "deadwood", compare=True)
-            run_cwd(final_merged, final_polygons, final_lines,
-                    report_dir / "cwd_indicators", grid_cell_m=grid_cell_m,
-                    ripley=ripley, pdf=True)
-        else:
-            _write_zero_reports(report_dir)
+                run_stats(final_dir, report_dir=report_dir / "deadwood", compare=True)
+                run_cwd(final_merged, final_polygons, final_lines,
+                        report_dir / "cwd_indicators", grid_cell_m=grid_cell_m,
+                        ripley=ripley, pdf=True)
+            else:
+                _write_zero_reports(report_dir)
 
         state.update(
             status="complete", stage="complete",
@@ -515,7 +547,13 @@ def run_workflow(
         )
         _write_manifest(manifest_path, state)
         return state
+    except (KeyboardInterrupt, SystemExit) as exc:
+        state.update(status="interrupted", error_type=type(exc).__name__)
+        raise
     except Exception as exc:
         state.update(status="failed", error_type=type(exc).__name__, error=str(exc))
-        _write_manifest(manifest_path, state)
         raise
+    finally:
+        state["timing"]["elapsed_seconds"] = perf_counter() - total_tick
+        state["timing"]["finished_utc"] = datetime.now(timezone.utc).isoformat()
+        _write_manifest(manifest_path, state)

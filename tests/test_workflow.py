@@ -59,6 +59,11 @@ def test_single_workflow_builds_labels_trains_and_exports_products(tmp_path, mon
     )
 
     assert result["status"] == "complete"
+    assert result["timing"]["elapsed_seconds"] >= 0
+    assert result["timing"]["stages"]["train_same_image_unet"]["status"] == "complete"
+    assert result["timing"]["stages"]["full_image_cnn_inference"]["status"] == "complete"
+    persisted = json.loads((output / "workflow_manifest.json").read_text())
+    assert persisted["timing"] == result["timing"]
     assert (output / "cnn" / "training" / "labels" / "site_sam_pseudo" / "labels.tif").is_file()
     assert (output / "cnn" / "training" / "model" / "last_model.pt").is_file()
     assert (output / "cnn" / "wood_probability.tif").is_file()
