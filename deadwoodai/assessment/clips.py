@@ -5,6 +5,7 @@ import argparse
 import csv
 import json
 import math
+import shutil
 from pathlib import Path
 
 import fiona
@@ -14,7 +15,7 @@ import rasterio
 from rasterio.enums import Resampling
 from rasterio.warp import transform_bounds
 from rasterio.windows import Window
-from shapely.geometry import MultiPolygon, Polygon, box, mapping
+from shapely.geometry import LineString, MultiLineString, MultiPolygon, Polygon, box, mapping
 
 LEVELS = ("low", "medium", "high")
 
@@ -169,6 +170,70 @@ def clip_polygons(source, bounds, crs, output):
             pass
 
 
+def _line_parts(geom):
+    if geom.is_empty:
+        return []
+    if isinstance(geom, LineString):
+        return [geom] if geom.length > 0 else []
+    if hasattr(geom, "geoms"):
+        return [part for item in geom.geoms for part in _line_parts(item)]
+    return []
+
+
+def clip_lines(source, bounds, crs, output):
+    """Clip centerlines to the raster window and preserve source attributes."""
+    with fiona.open(source) as src:
+        if not src.crs:
+            raise ValueError(f"Missing vector CRS: {source}")
+        src_crs = src.crs
+    from pyproj import CRS
+    bbox = bounds if CRS.from_user_input(src_crs) == CRS.from_user_input(crs) else transform_bounds(
+        crs, src_crs, *bounds, densify_pts=21)
+    frame = gpd.read_file(source, bbox=bbox).to_crs(crs)
+    area, records = box(*bounds), []
+    for _, row in frame.iterrows():
+        geom = row.geometry
+        if geom is None or geom.is_empty:
+            continue
+        parts = _line_parts(geom.intersection(area))
+        if parts:
+            attrs = row.drop(labels=[frame.geometry.name]).to_dict()
+            attrs["geometry"] = MultiLineString(parts)
+            records.append(attrs)
+    if records:
+        gpd.GeoDataFrame(records, geometry="geometry", crs=crs).to_file(
+            output, layer="lines", driver="GPKG", index=False)
+    else:
+        with fiona.open(output, "w", driver="GPKG", layer="lines",
+                        crs_wkt=crs.to_wkt(),
+                        schema={"geometry": "MultiLineString", "properties": {"clip_id": "int"}}):
+            pass
+
+
+def clip_raster(source, score, win, valid, output):
+    """Copy a categorical stage raster on the exact score grid."""
+    with rasterio.open(source) as src:
+        if (src.shape, src.transform, src.crs) != (score.shape, score.transform, score.crs):
+            raise ValueError(f"Stage raster is not on the score grid: {source}")
+        if src.count != 1:
+            raise ValueError(f"Expected a single-band stage raster: {source}")
+        data = src.read(1, window=win)
+        mask = valid & (src.read_masks(1, window=win) > 0)
+        _write(output, data, score.crs, score.window_transform(win), nodata=src.nodata, mask=mask)
+
+
+POLYGON_STAGES = (
+    ("sam", "sam_polygons.gpkg"), ("unet", "unet_polygons.gpkg"),
+    ("unet_raw", "unet_raw_t035.gpkg"), ("sam_candidates", "sam_candidates.gpkg"),
+    ("sam_selected", "sam_selected_parts.gpkg"), ("sam_straightened", "sam_straightened.gpkg"),
+    ("unet_straightened", "unet_straightened.gpkg"), ("unet_raw020", "unet_raw_t020.gpkg"),
+)
+LINE_STAGES = (("sam_centerlines", "sam_centerlines.gpkg"),
+               ("unet_centerlines", "unet_centerlines.gpkg"))
+RASTER_STAGES = (("classes", "unet_classes_jenks.tif"),
+                 ("mask020", "unet_mask_t020.tif"), ("mask035", "unet_mask_t035.tif"))
+
+
 def prepare(manifest, output, *, size_m=50.0, stride_m=25.0, seed=20261216):
     manifest = Path(manifest).resolve()
     spec = json.loads(manifest.read_text(encoding="utf-8-sig"))
@@ -208,10 +273,17 @@ def prepare(manifest, output, *, size_m=50.0, stride_m=25.0, seed=20261216):
                 classes[valid & (values >= .75)] = 2
                 _write(dest/"score_levels.tif", classes, score.crs, transform, nodata=255,
                        description="0 low, 1 medium, 2 high")
-                for key, filename in (("sam", "sam_polygons.gpkg"), ("unet", "unet_polygons.gpkg"),
-                                      ("unet_raw", "unet_raw_t035.gpkg")):
+                for key, filename in POLYGON_STAGES:
                     if key in site:
                         clip_polygons(path(key), bounds, score.crs, dest/filename)
+                for key, filename in LINE_STAGES:
+                    if key in site:
+                        clip_lines(path(key), bounds, score.crs, dest/filename)
+                for key, filename in RASTER_STAGES:
+                    if key in site:
+                        clip_raster(path(key), score, win, valid, dest/filename)
+                if "class_report" in site:
+                    shutil.copyfile(path("class_report"), dest/"unet_classes_jenks.json")
                 row = dict(site=name, region=stratum, seed=seed+index, overview_mean_score=mean,
                            native_valid_fraction=coverage, candidate_count=len(groups[stratum]),
                            width_m=win.width*score.res[0], height_m=win.height*score.res[1],
