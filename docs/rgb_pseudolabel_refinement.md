@@ -14,7 +14,7 @@ Full-extent inference used overlapping 256-pixel prediction cores at a stride of
 
 ## Interpretation and evaluation
 
-The labels were derived from the same imagery used for training and may retain systematic errors. Held-out agreement with SAM labels is a proxy measure. Independent visual reference logs within the 30 m × 30 m assessment plots are needed to estimate object-level precision, recall and longitudinal mapping completeness. U-Net softmax scores have not been calibrated as probabilities of a true log. Counts of connected regions can differ from counts of individual logs because of fragmentation and merging.
+The labels were derived from the same imagery used for training and may retain systematic errors. Held-out agreement with SAM labels is a proxy measure. Independent visual reference logs within the 30 m × 30 m assessment plots are needed to estimate object-level precision and recall. U-Net softmax scores have not been calibrated as probabilities of a true log. Counts of connected regions can differ from counts of individual logs because of fragmentation and merging.
 
 ## Additional ALS and UAS sample
 
