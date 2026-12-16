@@ -1,35 +1,27 @@
-# DeadwoodAI study workflow
+# Workflow
 
-![SAM-to-output workflow](figures/deadwoodai_full_workflow.png)
+Run the complete pipeline on a north-up, square-pixel RGB GeoTIFF in a projected CRS with metre units.
 
-[PDF](figures/deadwoodai_full_workflow.pdf) · [SVG](figures/deadwoodai_full_workflow.svg)
+~~~powershell
+deadwoodai workflow --input rgb.tif --output results/site
+~~~
 
-The figure summarizes the RGB distribution-refined configuration and GIS products. The automated workflow trains on the western 80% of each image and predicts the full image. Record the label version and inference mode when reporting a run.
+The workflow saves the RGB extent, runs SAM and GIS selection, prepares pseudo-labels, trains a U-Net, and predicts the full image. It exports continuous scores, categorical score maps, candidate polygons, refined polygons, centerlines and summaries. The manifest records paths, parameters and elapsed times.
 
-Run `deadwoodai workflow --input rgb.tif --output results/site` for the recommended distribution-refined scheme. Add `--compare-label-schemes` to train and predict independently with the initial and strict shape-pass labels. Each alternative has its own checkpoint, score raster, class map and GIS products. Use `--label-scheme initial` or `--label-scheme strict_shape_pass` to change the primary scheme.
+## Label schemes
 
-## Label refinement
+The default `rgb_distribution_refined` scheme uses RGB and derived indices to refine screened SAM sections. The `initial` scheme uses screened sections before RGB distribution refinement. The `strict_shape_pass` scheme applies an additional geometry screen to the refined sections.
 
-Selected SAM polygons are merged where they overlap or share an edge, without smoothing their boundaries. Unsmoothed centerlines guide initial growth. Grown sections are screened by area, dimensions, elongation, circularity, rectangular fill and centerline coverage. A balanced, regularized logistic model scores RGB, red and green chromatic coordinates, normalized ExG, clipped VARI, NGBDI and brightness using provisional interior and nearby-background samples. Spatial groups support cross-fitting. Centerline seeds scoring at least 0.35 grow through four-connected pixels scoring at least 0.55 within the section. Unretained candidate pixels are ignored. An optional second shape screen produces the strict label variant.
+~~~powershell
+deadwoodai workflow --input rgb.tif --output results/comparison --compare-label-schemes
+~~~
+
+Use `--label-scheme initial` or `--label-scheme strict_shape_pass` to select a different primary scheme. Comparison runs are saved under `cnn/alternatives/`. A scheme lacking a training class is marked as skipped.
 
 ## Training and outputs
 
-The distribution model uses three RGB input channels and 0/1/255 labels for background/wood/ignored pixels. The indices inform label refinement. Training defaults to 128-pixel patches, 20 epochs, AdamW and masked class-balanced generalized cross-entropy. Full-image inference uses 256-pixel cores, 192-pixel stride, 64-pixel context and normalized cosine blending. Raw scores are uncalibrated. Thresholded vectors at 0.35 and 0.20, geometric screening, centerlines and spatial summaries are separate products. The auxiliary class map uses four weighted Fisher–Jenks groups from a 2,048-bin histogram. Code 0 is the lowest-score group, codes 1–3 are low, medium and high, and 255 is nodata. The lowest group is only a background/noise candidate. When fewer than four bins are occupied, fixed breaks are recorded in the classification report. Keep the raw score raster for review.
+Defaults use RGB input, 128-pixel training tiles, 20 epochs, AdamW and masked generalized cross-entropy. Blended inference uses 256-pixel cores, 192-pixel stride and 64-pixel context. The score raster is retained alongside a categorical map using four weighted Fisher-Jenks groups. Code 0 is the lowest-score group, codes 1-3 are low, medium and high, and 255 is nodata. The lowest group is a background or noise candidate. The report records any fixed fallback breaks.
 
-See [RGB pseudo-label refinement](rgb_pseudolabel_refinement.md) for rules, limitations and commands. The baseline nonblended predictor and optional RGB-index network input are separate configurations.
+Candidate polygons use a default score threshold of 0.35 and a secondary threshold of 0.20. GIS refinement produces polygons and centerlines. Use `--skip-refinement` to omit downstream GIS refinement while retaining raw candidates.
 
-## Reproduce the diagram
-
-From the repository root, with Matplotlib installed
-
-~~~powershell
-python scripts/plot_full_workflow.py --output-dir docs/figures
-~~~
-
-## Manual benchmarking
-
-See [manual benchmarking clips](benchmark_clips.md) for reproducible RGB, score and polygon extracts.
-
-## Results reporting
-
-See [image-only results reporting](results_reporting.md) for figures, metrics and interpretation limits.
+See [RGB pseudo-label refinement](rgb_pseudolabel_refinement.md), [manual benchmarking clips](benchmark_clips.md) and [pixel coverage](pixel_neighborhood_coverage.md) for command details. Scores are uncalibrated. Independently reviewed reference data are required to assess accuracy.

@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 
 """
-DeadwoodAI - CWD Indicators Module (publication-focused, no extra datasets required)
+DeadwoodAI - CWD Indicators Module (no extra datasets required)
 
 Inputs (typical DeadwoodAI post outputs):
   - logs_merged.shp                    (POLYGON)
@@ -760,7 +760,7 @@ def compute_metrics_for_polygons(
         plt.close()
         figs[p_rip.name] = p_rip
 
-    # interesting size diversity + inequality (publication friendly)
+    # Size diversity and inequality
     size_div = _shannon_diversity(df["length_m"].to_numpy(), bins=12)
     size_gini = _gini(df["volume_proxy_m3"].to_numpy())
 
@@ -820,7 +820,7 @@ def _make_pdf_report(out_dir: Path, summary_rows: List[Dict[str, float]], figure
 
     c.setFont("Helvetica", 9)
     y = h - 70
-    c.drawString(50, y, "Key indicators (publication-focused): size/structure, orientation signature, spatial patterning, continuity proxies.")
+    c.drawString(50, y, "Key indicators: size/structure, orientation signature, spatial patterning, continuity proxies.")
     y -= 18
 
     # Table-like text block
@@ -829,7 +829,7 @@ def _make_pdf_report(out_dir: Path, summary_rows: List[Dict[str, float]], figure
     y -= 14
     c.setFont("Helvetica", 8)
 
-    # Print selected columns only (keep it “single publication” clean)
+    # Print selected columns only.
     cols = [
         "layer",
         "length_m_median",
@@ -927,7 +927,7 @@ def run(
 
     # Make PDF (optional)
     if pdf and _HAS_REPORTLAB:
-        # pick a few figures that are most “publication” useful
+        # Select a few summary figures.
         fig_candidates = []
         for out in outputs:
             for key in out.figs:
@@ -947,7 +947,7 @@ def run(
 
 
 def main():
-    ap = argparse.ArgumentParser(description="DeadwoodAI: CWD Indicators (publication-focused).")
+    ap = argparse.ArgumentParser(description="DeadwoodAI: CWD Indicators.")
     ap.add_argument("--logs_merged", required=True, help="Path to logs_merged.shp (polygons).")
     ap.add_argument("--logs_merged_straightened", required=True, help="Path to logs_merged_straightened.shp (polygons).")
     ap.add_argument("--logs_centerlines", required=True, help="Path to logs_centerlines.shp (lines).")

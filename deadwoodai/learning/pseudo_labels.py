@@ -1,4 +1,4 @@
-"""Prepare the three study pseudo-label schemes from selected SAM polygons."""
+"""Prepare the three pseudo-label schemes from selected SAM polygons."""
 from __future__ import annotations
 
 import json
@@ -63,7 +63,7 @@ def grow_initial(rgb, inside):
                                structure=np.ones((3, 3), bool)) & inside
     if not seed.any():
         return seed
-    # The study used chromaticity, brightness, ExG and NGBDI for initial growth.
+    # Use chromaticity, brightness, ExG and NGBDI for initial growth.
     features = rgb_features(rgb)[..., [3, 4, 8, 5, 7]]
     sample = features[seed]
     median = np.median(sample, axis=0)
@@ -99,7 +99,7 @@ def prepare_initial(image_path, selected_path, output_dir, *, background_ring_m=
             raise ValueError("Use a north-up square-pixel projected grid in metres")
         bands = rgb_bands(src)
         if any(src.dtypes[b-1] != "uint8" for b in bands):
-            raise ValueError("Study label preparation requires uint8 RGB bands")
+            raise ValueError("Label preparation requires uint8 RGB bands")
         selected = selected.to_crs(src.crs)
         merged, pair_count = merge_selected(selected, tr.a)
         out.mkdir(parents=True, exist_ok=True)
@@ -143,7 +143,7 @@ def prepare_initial(image_path, selected_path, output_dir, *, background_ring_m=
                 sections.append(dict(section_id=sid, source_id=i+1, **metrics, geometry=geom))
                 lines.append(dict(section_id=sid, geometry=line))
         if not sections:
-            raise ValueError("No SAM sections passed the study geometry screen")
+            raise ValueError("No SAM sections passed the geometry screen")
         sections = gpd.GeoDataFrame(sections, geometry="geometry", crs=src.crs)
         lines = gpd.GeoDataFrame(lines, geometry="geometry", crs=src.crs)
         sections.to_file(out/"retained_sections.gpkg", layer="retained_sections", index=False)

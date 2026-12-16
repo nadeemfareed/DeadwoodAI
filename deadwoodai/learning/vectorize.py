@@ -170,7 +170,7 @@ def vectorize_probability(
     """Polygonize thresholded CNN probabilities and save candidate evidence.
 
     The binary mask uses ``probability >= threshold``. Polygon regions use
-    8-connectivity, matching the study's candidate extraction. Invalid diagonal
+    8-connectivity, for candidate extraction. Invalid diagonal
     contacts are repaired before the minimum-area test; regions below the
     cutoff are discarded. Candidate IDs retain the original raster-polygon
     sequence, so filtered regions leave ID gaps. Every feature stores pixel-level

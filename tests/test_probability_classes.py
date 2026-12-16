@@ -3,7 +3,7 @@ import rasterio
 from rasterio.transform import from_origin
 
 from deadwoodai.post.probability_classes import (
-    choose_thresholds, classify_array, export_classes, export_study_classes, fisher_jenks_breaks,
+    choose_thresholds, classify_array, export_classes, export_jenks_classes, fisher_jenks_breaks,
     score_histogram,
 )
 
@@ -41,7 +41,7 @@ def test_export_aligned_with_complete_view(tmp_path):
         assert src.nodata == 255 and src.read(1)[2, 3] == 255
 
 
-def test_study_jenks_groups_and_fallback(tmp_path):
+def test_jenks_groups_and_fallback(tmp_path):
     assert fisher_jenks_breaks([10, 0, 10, 0, 10, 0, 10, 0]) == [.125, .375, .625]
     assert fisher_jenks_breaks([10, 0, 0, 0]) is None
     source = tmp_path / "source.tif"
@@ -50,11 +50,11 @@ def test_study_jenks_groups_and_fallback(tmp_path):
                        dtype="float32", crs="EPSG:26912", nodata=np.nan,
                        transform=from_origin(100, 200, .1, .1)) as dst:
         dst.write(data, 1)
-    result = export_study_classes(source, tmp_path / "classes")
+    result = export_jenks_classes(source, tmp_path / "classes")
     assert result["method"] == "weighted_fisher_jenks_4"
     with rasterio.open(tmp_path / "classes/wood_score_classes.tif") as src:
         assert src.read(1).tolist() == [[0, 1, 2, 3, 255]]
     with rasterio.open(source, "r+") as dst:
         dst.write(np.full(data.shape, .6, dtype="float32"), 1)
-    result = export_study_classes(source, tmp_path / "fallback")
+    result = export_jenks_classes(source, tmp_path / "fallback")
     assert result["method"] == "fixed_fallback_fewer_than_4_bins"

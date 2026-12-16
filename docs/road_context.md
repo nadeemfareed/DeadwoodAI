@@ -4,7 +4,7 @@ Road centerlines can identify places where bright road surfaces may resemble woo
 
 ## Open road sources
 
-| Source | Coverage and access | Use for this study |
+| Source | Coverage and access | Suggested use |
 | --- | --- | --- |
 | [OpenStreetMap](https://www.openstreetmap.org/copyright) / [Geofabrik extracts](https://download.geofabrik.de/) | Global community mapping, ODbL. Download regional PBF, shapefile or GeoPackage extracts where offered. | First global source to check for local roads and tracks. Coverage varies. |
 | [Overture Maps Transportation](https://docs.overturemaps.org/guides/transportation/) | Global segments, downloadable by bounding box. Transportation is ODbL and includes OSM and other sources. | Useful second source; overlaps with OSM. |

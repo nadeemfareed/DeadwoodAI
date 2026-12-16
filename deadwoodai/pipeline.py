@@ -67,7 +67,7 @@ def predict(
     points_per_batch: int | None = None,
     run_analysis: bool = True,
 ) -> dict:
-    """Run local imagery through SAM, log extraction, and publication analysis."""
+    """Run local imagery through SAM, log extraction, and summary analysis."""
     from deadwoodai.sam.run_amg_geotiff import run_from_config
     from deadwoodai.post.postprocess_pipeline import run_pipeline
 

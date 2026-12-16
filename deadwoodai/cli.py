@@ -427,7 +427,7 @@ def build_parser() -> argparse.ArgumentParser:
     wf.add_argument("--compare-label-schemes", action="store_true",
                     help="Also train and predict with the other two label schemes")
     wf.add_argument("--inset-m", type=float, default=None,
-                    help="Deprecated and unused by the study label schemes")
+                    help="Deprecated and unused by the label schemes")
     wf.add_argument("--background-ring-m", type=float, default=0.4,
                     help="Provisional background ring outside selected SAM log polygons")
     wf.add_argument("--boundary-guard-m", type=float, default=None,

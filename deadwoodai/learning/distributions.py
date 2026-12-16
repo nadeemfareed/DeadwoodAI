@@ -24,7 +24,7 @@ BOUNDS = {"R": (0, 1), "G": (0, 1), "B": (0, 1), "brightness": (0, 1),
 
 
 def all_features(pixels):
-    """Compute the same RGB definitions used in the study's histogram plots."""
+    """Compute the same RGB definitions used in the feature histogram plots."""
     rgb = np.asarray(pixels, dtype=np.uint8).reshape(3, 1, -1)
     primary = rgb_features(rgb).reshape(-1, len(FEATURES))
     values = {name: primary[:, i] for i, name in enumerate(FEATURES)}
@@ -53,7 +53,7 @@ def smooth_density(values, bounds, bins=512, bandwidth=None):
 
 
 def sample_pixels(image_path, label_path, per_block=128, seed=32):
-    """Sample each class per raster block using the study plotting protocol."""
+    """Sample each class per raster block for feature plots."""
     rng = np.random.default_rng(seed)
     samples = {0: [], 1: []}
     with rasterio.open(image_path) as image, rasterio.open(label_path) as labels:

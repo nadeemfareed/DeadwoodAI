@@ -175,8 +175,8 @@ def fisher_jenks_breaks(counts, groups=4):
     return [float((occupied[i]+1)/len(counts)) for i in reversed(ends)]
 
 
-def export_study_classes(path: Path, output: Path) -> dict:
-    """Export the study's four Fisher–Jenks groups as three visible wood classes."""
+def export_jenks_classes(path: Path, output: Path) -> dict:
+    """Export four Fisher–Jenks groups as three visible wood classes."""
     path, output = Path(path).resolve(), Path(output).resolve()
     output.mkdir(parents=True, exist_ok=True)
     names = ("wood_score_classes.tif", "wood_binary_candidate.tif", "classification.json",

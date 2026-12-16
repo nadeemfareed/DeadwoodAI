@@ -1,5 +1,9 @@
 # Wood-score distribution and classes
 
+The automated workflow exports a separate Fisher-Jenks classification under `cnn/score_classes/`. It groups a 2,048-bin histogram into four classes. Code 0 is the lowest-score group, codes 1-3 are low, medium and high, and 255 is nodata. Fixed breaks are recorded in the report when fewer than four bins are occupied.
+
+## Standalone valley classifier
+
 The optional classifier retains a view of the complete U-Net score raster and exports a three-class raster and a binary wood-candidate raster. It uses all valid native-grid pixels, including background. It does not use reference labels or change the source scores.
 
 ~~~powershell

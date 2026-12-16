@@ -85,7 +85,7 @@ def _validated_image(path: Path) -> tuple[list[int], float]:
             raise ValueError("Input GeoTIFF has an invalid pixel transform")
         tr = image.transform
         if tr.b or tr.d or tr.a <= 0 or tr.e >= 0 or abs(tr.a+tr.e)/tr.a > 1e-3:
-            raise ValueError("Study workflow requires a north-up square-pixel GeoTIFF")
+            raise ValueError("Workflow requires a north-up square-pixel GeoTIFF")
         return bands, math.sqrt(determinant)
 
 
@@ -236,17 +236,17 @@ def run_workflow(
         raise ValueError("Use epochs >= 1, tile_size >= 32, batch_size >= 1 and max_tiles >= 2")
     from deadwoodai.learning.features import FEATURE_RECIPES
     try:
-        from deadwoodai.learning.study_labels import LABEL_FILES, SCHEMES, prepare_initial
+        from deadwoodai.learning.pseudo_labels import LABEL_FILES, SCHEMES, prepare_initial
         from deadwoodai.learning.refinement import refine as refine_labels
     except ImportError as exc:
         raise RuntimeError(
-            "The study workflow requires scikit-image. Install with "
+            "The workflow requires scikit-image. Install with "
             "`python -m pip install -e '.[cnn,refinement]'`."
         ) from exc
     if label_scheme not in SCHEMES:
         raise ValueError(f"Unknown label scheme: {label_scheme}")
     if inset_m is not None:
-        warnings.warn("inset_m is unused by the study label schemes", DeprecationWarning, stacklevel=2)
+        warnings.warn("inset_m is unused by the label schemes", DeprecationWarning, stacklevel=2)
     if not 0 < background_weight <= 1 or not 0 < pseudo_weight <= 1:
         raise ValueError("Label weights must be in (0, 1]")
     if cnn_feature_recipe not in FEATURE_RECIPES:
@@ -398,11 +398,11 @@ def run_workflow(
             predict_blended(input_image, checkpoint, probability_path, device=cnn_device,
                             core=256, stride=192, halo=64)
 
-        from deadwoodai.post.probability_classes import export_study_classes
+        from deadwoodai.post.probability_classes import export_jenks_classes
         state.update(stage="classify_wood_scores")
         _write_manifest(manifest_path, state)
         with _timed_stage(state, "classify_wood_scores"):
-            score_classes = export_study_classes(probability_path, output_dir / "cnn" / "score_classes")
+            score_classes = export_jenks_classes(probability_path, output_dir / "cnn" / "score_classes")
 
         state["label_schemes"] = {"primary": label_scheme, "alternatives": {}}
         if compare_label_schemes:
@@ -435,7 +435,7 @@ def run_workflow(
                     predict_blended(input_image, alt_checkpoint, alt_probability, device=cnn_device,
                                     core=256, stride=192, halo=64)
                 with _timed_stage(state, f"classify_{scheme}"):
-                    export_study_classes(alt_probability, alt_dir / "score_classes")
+                    export_jenks_classes(alt_probability, alt_dir / "score_classes")
                 alt_candidates = alt_dir / "cnn_candidates.gpkg"
                 with _timed_stage(state, f"vectorize_{scheme}"):
                     vectorize_probability(alt_probability, alt_candidates, threshold=threshold,

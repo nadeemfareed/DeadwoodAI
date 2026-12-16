@@ -2,7 +2,6 @@
 
 ## Unreleased
 
-- Documented the ten study sites, visual assessment, descriptive results and historical timing estimates.
 - Added per-stage and total elapsed wall-clock timing to new workflow manifests.
 
 ## 0.3.1 - 2026-12-11
@@ -19,7 +18,7 @@
 - Added pseudo-only training mode without validation metrics and recorded the no-independent-validation policy in model metadata.
 - Added reproducible training-tile limits and refreshed the README, project title, and citation metadata.
 - Removed exploratory CNN-prompted SAM, learned super-resolution, and alternate illumination-preprocessing paths from the public command surface.
-- Removed machine-specific migration-bundle scripts and manuscript-only generated figures from the public source tree.
+- Removed machine-specific migration-bundle scripts and generated figures from the public source tree.
 
 ## 0.2.0 - 2026-12-08
 
@@ -28,7 +27,7 @@
 - Added junction-aware polygon refinement and unsplit area/volume-proxy summaries.
 - Added real-data README examples and CNN architecture documentation.
 - Made NAIP/STAC dependencies optional at import time and clarified installation extras.
-- Removed experimental image-boundary refinements that were not reliable for the study data.
+- Removed experimental image-boundary refinements that were not reliable across inputs.
 - Condensed the README to the core reproduction steps and updated the project license to GPL-3.0-only.
 - Simplified the Conda bootstrap and documented CPU/CUDA installation choices.
 
@@ -48,7 +47,7 @@
 - Established `deadwoodai-sam1-v1` reference segmentation profile.
 - Established `deadwoodai-post-v1` reference log-selection profile.
 - Added complete local GeoTIFF `deadwoodai predict` workflow.
-- Integrated log refinement, centerlines, distributions, and CWD indicators into the publication workflow.
+- Integrated log refinement, centerlines, distributions, and CWD indicators into the mapping workflow.
 - Added processing manifest for run provenance.
 - Pinned NumPy/OpenCV compatibility for the validated SAM1/PyTorch runtime.
 - Fixed CWD centerline metrics result unpacking.

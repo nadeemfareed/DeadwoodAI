@@ -10,4 +10,4 @@ Scores at or below 0.03 become zero. Scores between 0.03 and 0.10 become zero on
 
 The input must be a float32 score GeoTIFF on a north-up, metre-based projected grid. The report records the parameters, counts and areas at several thresholds. The operation is optional and does not change the default prediction workflow.
 
-The Lubrecht study pass preserved all 11,249,482 pixels scoring at least 0.10. The result retains the original areas at thresholds 0.10, 0.35, 0.50, 0.70 and 0.80. A low score can still belong to a real log. High-score false positives remain for review. The cleanup does not establish detection accuracy or calibrate the scores.
+A low score can still belong to a real log. High-score false positives remain for review. Cleanup does not establish detection accuracy or calibrate the scores.

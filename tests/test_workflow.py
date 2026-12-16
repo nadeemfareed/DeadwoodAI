@@ -168,7 +168,7 @@ def test_workflow_skip_refinement_keeps_raw_model_outputs(tmp_path, monkeypatch)
     from deadwoodai import pipeline
     pytest.importorskip("skimage")
     from deadwoodai.learning import run, vectorize
-    from deadwoodai.learning import study_labels, refinement
+    from deadwoodai.learning import pseudo_labels, refinement
     from deadwoodai.workflow import run_workflow
 
     image_path = tmp_path / "site.tif"
@@ -232,7 +232,7 @@ def test_workflow_skip_refinement_keeps_raw_model_outputs(tmp_path, monkeypatch)
         raise AssertionError("GIS refinement was called despite refine_outputs=False")
 
     monkeypatch.setattr(pipeline, "predict", fake_sam)
-    monkeypatch.setattr(study_labels, "prepare_initial", fake_prepare)
+    monkeypatch.setattr(pseudo_labels, "prepare_initial", fake_prepare)
     monkeypatch.setattr(refinement, "refine", fake_refine)
     monkeypatch.setattr(run, "train", fake_train)
     monkeypatch.setattr(run, "predict_blended", fake_predict)

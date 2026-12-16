@@ -12,7 +12,7 @@
 
 ## Reproducibility
 
-- [ ] `processing_manifest.json` is retained for publication experiments.
+- [ ] `processing_manifest.json` is retained with each processing run.
 - [ ] Model checkpoint verification passes.
 - [ ] Input imagery source, GSD, CRS, date/year, and preprocessing are recorded.
 - [ ] Hardware, Python, PyTorch, CUDA, DeadwoodAI version, and profile names are recorded.
@@ -35,7 +35,7 @@
 - [ ] README installation and CLI examples are copied from tested commands.
 - [ ] Method description matches the implemented processing order.
 - [ ] `CITATION.cff` author list is final.
-- [ ] Manuscript citation/DOI is added when available.
+- [ ] Software citation metadata is current.
 - [ ] Software DOI (for example, a Zenodo release DOI) is added when available.
 - [ ] `THIRD_PARTY_NOTICES.md` is reviewed against upstream licenses/terms.
 - [ ] `CHANGELOG.md` is final for the release.
