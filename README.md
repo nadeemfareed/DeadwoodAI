@@ -8,7 +8,7 @@
 
 ## Cite this software
 
-Fareed, N. (2026). *DeadwoodAI: Integrating SAM, CNNs, and GIS-Based Geometric Refinement for Automated Coarse Woody Debris Mapping from UAS Imagery* (Version 0.3.1) [Computer software]. GitHub. https://github.com/nadeemfareed/DeadwoodAI
+Fareed, N. (2026). *DeadwoodAI: A Hybrid Deep Learning and GIS Framework for Spatially Explicit Deadwood Mapping from UAS Imagery* (Version 0.3.1) [Computer software]. GitHub. https://github.com/nadeemfareed/DeadwoodAI
 
 ```bibtex
 @software{fareed_deadwoodai_2026,
