@@ -35,6 +35,8 @@ acquire/
 *.shx
 *.prj
 *.cpg
+# Keep generated benchmark datasets local
+benchmarks/log_density/
 *_sam_segments.*
 *_clip.tif
 *_enh.tif

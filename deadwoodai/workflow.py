@@ -404,6 +404,20 @@ def run_workflow(
         with _timed_stage(state, "classify_wood_scores"):
             score_classes = export_jenks_classes(probability_path, output_dir / "cnn" / "score_classes")
 
+        unet_products_dir = output_dir / "cnn" / "unet_products_t050"
+        if refine_outputs:
+            from deadwoodai.post.unet_products import export_unet_products
+            state.update(stage="export_unet_pools_and_logs")
+            _write_manifest(manifest_path, state)
+            with _timed_stage(state, "export_unet_pools_and_logs"):
+                state["unet_products_t050"] = export_unet_products(probability_path, unet_products_dir)
+            from deadwoodai.post.combine_log_candidates import combine_logs
+            combined_logs_dir = output_dir / "outputs" / "combined_logs_t050"
+            with _timed_stage(state, "combine_sam_unet_logs"):
+                state["combined_logs_t050"] = combine_logs(
+                    sam_post_dir / "logs_merged.shp", unet_products_dir / "logs_Unet.shp",
+                    probability_path, combined_logs_dir)
+
         state["label_schemes"] = {"primary": label_scheme, "alternatives": {}}
         if compare_label_schemes:
             import numpy as np
@@ -436,6 +450,9 @@ def run_workflow(
                                     core=256, stride=192, halo=64)
                 with _timed_stage(state, f"classify_{scheme}"):
                     export_jenks_classes(alt_probability, alt_dir / "score_classes")
+                if refine_outputs:
+                    with _timed_stage(state, f"unet_pools_and_logs_{scheme}"):
+                        export_unet_products(alt_probability, alt_dir / "unet_products_t050")
                 alt_candidates = alt_dir / "cnn_candidates.gpkg"
                 with _timed_stage(state, f"vectorize_{scheme}"):
                     vectorize_probability(alt_probability, alt_candidates, threshold=threshold,
@@ -559,6 +576,8 @@ def run_workflow(
             "cnn_wood_probability_raster": str(probability_path),
             "cnn_wood_score_classes": str(output_dir / "cnn" / "score_classes" / "wood_score_classes.tif"),
             "cnn_score_classification": str(output_dir / "cnn" / "score_classes" / "classification.json"),
+            "unet_pools_and_logs_directory": str(unet_products_dir) if refine_outputs else None,
+            "combined_sam_unet_logs_directory": str(combined_logs_dir) if refine_outputs else None,
             "combined_unrefined_candidates_gpkg": str(combined_gpkg),
             "combined_unrefined_candidates_shp": str(combined_shp),
             "combined_evidence_selected_candidates_gpkg": (

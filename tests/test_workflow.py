@@ -46,7 +46,7 @@ def test_single_workflow_builds_labels_trains_and_exports_products(tmp_path, mon
         raw = segmentation / "sam_candidates.gpkg"
         selected = post / "logs_merged_straightened.shp"
         _write_vectors(raw, logs)
-        for path in (selected, post / "logs_only.shp"):
+        for path in (selected, post / "logs_only.shp", post / "logs_merged.shp"):
             gpd.GeoDataFrame({"geometry": logs}, crs="EPSG:32612").to_file(
                 path, driver="ESRI Shapefile", index=False
             )
@@ -71,6 +71,9 @@ def test_single_workflow_builds_labels_trains_and_exports_products(tmp_path, mon
     assert (output / "cnn" / "training" / "labels" / "site_sam_pseudo" / "labels.tif").is_file()
     assert (output / "cnn" / "training" / "model" / "last_model.pt").is_file()
     assert (output / "cnn" / "wood_probability.tif").is_file()
+    assert (output / "cnn" / "unet_products_t050" / "deadwood_pools_UNet.gpkg").is_file()
+    assert (output / "cnn" / "unet_products_t050" / "logs_Unet.shp").is_file()
+    assert (output / "outputs" / "combined_logs_t050" / "polygons.shp").is_file()
     with rasterio.open(image_path) as original, rasterio.open(output / "rgb.tif") as exported:
         assert original.transform == exported.transform and original.crs == exported.crs
         assert np.array_equal(original.read(), exported.read())

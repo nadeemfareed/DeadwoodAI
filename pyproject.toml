@@ -35,7 +35,7 @@ dependencies = [
   "rich",
   # Geospatial stack
   "rasterio",
-  "shapely",
+  "shapely>=2.0",
   "geopandas",
   "fiona",
   "pyproj",

@@ -26,6 +26,12 @@ The same metadata are in [CITATION.cff](CITATION.cff), which GitHub uses to prov
 
 See the [workflow documentation](docs/full_workflow.md) for RGB-guided label refinement, training, blended inference and GIS outputs.
 
+The workflow also exports U-Net pools and a screened log subset under
+`cnn/unet_products_t050/`. The pools retain all connected score components
+above 0.50. The logs use the SAM geometry profile and include centerlines.
+See the [log-density benchmark guide](docs/log_density_benchmarks.md) for
+generating review plots locally. Generated benchmark data are excluded from Git.
+
 The repository includes the software and resampled example panels. Provide your own input imagery. The workflow downloads the pretrained SAM checkpoint on first use.
 
 ## Test imagery

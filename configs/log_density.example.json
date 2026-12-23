@@ -1,0 +1,19 @@
+{
+  "sites": [
+    {
+      "site": "site_01",
+      "rgb": "inputs/rgb.tif",
+      "score": "results/cnn/wood_probability.tif",
+      "classes": "results/cnn/score_classes/wood_score_classes.tif",
+      "sam_input": "results/rgb.tif",
+      "sam_logs": "results/sam/deadwood/logs_merged.shp",
+      "sam_lines": "results/sam/deadwood/logs_centerlines.shp",
+      "unet_logs": "results/unet/logs_Unet.shp",
+      "unet_lines": "results/unet/logs_Unet_centerlines.shp",
+      "pools": "results/unet/deadwood_pools_UNet.gpkg",
+      "combined_logs": "results/combined/polygons.shp",
+      "combined_lines": "results/combined/centerlines.shp",
+      "class_report": "results/cnn/score_classes/classification.json"
+    }
+  ]
+}
