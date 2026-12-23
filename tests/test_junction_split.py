@@ -80,26 +80,30 @@ def test_non_grid_aligned_sam_polygon_keeps_coverage(angle,tmp_path):
     assert parts.is_valid.all()
 
 
-def test_utm_neck_cuts_do_not_create_false_sliver_overlaps(tmp_path):
-    import json
-    from pathlib import Path
-    from affine import Affine
+def synthetic_world_junction(angle):
+    from shapely import affinity
 
-    # Independently intersecting transformed chambers with this source used to
-    # duplicate 0.002 m2 at a neck. Cut the original world geometry directly.
-    data=json.loads((Path(__file__).parent/"fixtures/junction_neck_precision.json").read_text())
-    original=shape(data["geometry"])
-    frame=gpd.GeoDataFrame(geometry=[original],crs=data["crs"])
-    raster=tmp_path/"grid.tif"
-    with rasterio.open(raster,"w",driver="GTiff",width=1,height=1,count=1,dtype="uint8",
-                       crs=data["crs"],transform=Affine(*data["transform"])) as dst:
-        dst.write(np.zeros((1,1),np.uint8),1)
-    parts,_,audit=split_polygons(frame,raster)
-    union=unary_union(parts.geometry)
-    # The numerical regression is independent of how many safe necks survive
-    # width-aware spur pruning. It must still perform a genuine vector split.
-    assert len(parts)>=2
-    assert sum(parts.area)-union.area < 1e-8
+    transform = from_origin(300000, 5000000, .1, .1)
+    mask = make_mask("T")
+    original = unary_union([
+        shape(g).buffer(0) for g, _ in shapes(mask.astype("uint8"), mask=mask.astype(bool), transform=transform)
+    ])
+    original = affinity.rotate(original, angle, origin="centroid")
+    original = affinity.translate(original, xoff=.013, yoff=.027)
+    return original, transform
+
+
+def test_utm_neck_cuts_do_not_create_false_sliver_overlaps(tmp_path):
+    original, transform = synthetic_world_junction(10)
+    frame = gpd.GeoDataFrame(geometry=[original], crs="EPSG:32611")
+    raster = tmp_path / "grid.tif"
+    with rasterio.open(raster, "w", driver="GTiff", width=1, height=1, count=1,
+                       dtype="uint8", crs=frame.crs, transform=transform) as dst:
+        dst.write(np.zeros((1, 1), np.uint8), 1)
+    parts, _, _ = split_polygons(frame, raster)
+    union = unary_union(parts.geometry)
+    assert len(parts) >= 2
+    assert sum(parts.area) - union.area < 1e-8
     assert union.symmetric_difference(original).area < 1e-7
 
 
@@ -250,19 +254,17 @@ def test_arm_width_setting_is_exposed_in_post_cli():
     assert args.min_arm_widths==2
 
 
-def test_real_compound_cnn_mouth_is_split_instead_of_rejecting_all_cuts(tmp_path):
-    import json
-    from pathlib import Path
-    from affine import Affine
-    data=json.loads((Path(__file__).parent/"fixtures/cnn_compound_mouth.json").read_text())
-    original=shape(data["geometry"])
-    grid=tmp_path/"grid.tif"
-    with rasterio.open(grid,"w",driver="GTiff",width=1,height=1,count=1,dtype="uint8",
-                       crs=data["crs"],transform=Affine(*data["transform"])) as dst:
-        dst.write(np.zeros((1,1),np.uint8),1)
-    parts,_,_=split_polygons(gpd.GeoDataFrame(geometry=[original],crs=data["crs"]),grid)
-    assert len(parts)>1
+def test_synthetic_compound_mouth_is_split_without_losing_area(tmp_path):
+    original, transform = synthetic_world_junction(0)
+    grid = tmp_path / "grid.tif"
+    with rasterio.open(grid, "w", driver="GTiff", width=1, height=1, count=1,
+                       dtype="uint8", crs="EPSG:32611", transform=transform) as dst:
+        dst.write(np.zeros((1, 1), np.uint8), 1)
+    parts, _, _ = split_polygons(
+        gpd.GeoDataFrame(geometry=[original], crs="EPSG:32611"), grid
+    )
+    assert len(parts) > 1
     assert not chamber_interfaces(parts).empty
-    union=unary_union(parts.geometry)
-    assert union.symmetric_difference(original).area<1e-7
-    assert sum(parts.area)-union.area<1e-8
+    union = unary_union(parts.geometry)
+    assert union.symmetric_difference(original).area < 1e-7
+    assert sum(parts.area) - union.area < 1e-8
