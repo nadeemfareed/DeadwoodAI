@@ -26,9 +26,18 @@ The same metadata are in [CITATION.cff](CITATION.cff), which GitHub uses to prov
 
 See the [workflow documentation](docs/full_workflow.md) for RGB-guided label refinement, training, blended inference and GIS outputs.
 
-The workflow also exports U-Net pools and a screened log subset under
-`cnn/unet_products_t050/`. The pools retain all connected score components
-above 0.50. The logs use the SAM geometry profile and include centerlines.
+With refinement enabled, the workflow exports two U-Net polygon layers under
+`cnn/unet_products_t050/`. `deadwood_pools_UNet.gpkg` contains all
+eight-connected components with scores above 0.50. `logs_Unet.shp` contains
+the subset passing the SAM geometry profile, and
+`logs_Unet_centerlines.shp` contains their centerlines. The manifest records
+the threshold, counts and centerline methods. These are candidate features
+that require independent review.
+
+The workflow also writes `outputs/combined_logs_t050/polygons.shp` and
+`centerlines.shp`. Overlapping SAM and U-Net log candidates are consolidated
+when their intersection covers at least 70% of the smaller polygon. The
+largest candidate is retained, with U-Net preferred for exact ties.
 See the [log-density benchmark guide](docs/log_density_benchmarks.md) for
 generating review plots locally. Generated benchmark data are excluded from Git.
 
@@ -104,7 +113,7 @@ The command saves the RGB extent as `rgb.tif` and processes that **full image ex
 4. Export continuous scores, low/medium/high score classes and a binary candidate map. Convert scores to polygons at 0.35 and 0.20 and retain separate SAM and CNN products.
 5. Conservative GIS refinement of CNN and combined candidates. The CNN profile screens area, length, and extreme shapes without requiring a high elongation or low compactness score, which can discard valid irregular or fragmented logs.
 
-The SAM and CNN layers remain separate throughout the run. The CNN predicts over the full image and can detect objects beyond the SAM pseudo-label polygons used for training.
+The SAM and CNN layers remain available separately. U-Net predicts over the full image and can detect objects beyond the SAM pseudo-label polygons used for training.
 
 Optional review steps are described in [Conservative probability cleanup](docs/conservative_probability_refinement.md), [Road context for wood predictions](docs/road_context.md), [Wood-score distribution and classes](docs/wood_score_classes.md), and [RGB greenness review](docs/rgb_greenness_review.md). All preserve the raw prediction raster.
 
@@ -148,6 +157,11 @@ results/site_01/
 │   ├── training/model/last_model.pt
 │   ├── wood_probability.tif
 │   ├── score_classes/                          # Jenks classes and break report
+│   ├── unet_products_t050/
+│   │   ├── deadwood_pools_UNet.gpkg           # all score components > 0.50
+│   │   ├── logs_Unet.shp                       # geometry-screened logs
+│   │   ├── logs_Unet_centerlines.shp           # log centerlines
+│   │   └── manifest.json
 │   ├── alternatives/<scheme>/                  # optional comparison runs
 │   ├── cnn_candidates.gpkg                     # raw CNN polygons (source = CNN)
 │   ├── cnn_candidates.shp                      # same raw detections as SHP
@@ -157,6 +171,10 @@ results/site_01/
 │       ├── logs_merged_straightened.shp        # refined CNN polygons
 │       └── logs_centerlines.shp
 ├── outputs/
+│   ├── combined_logs_t050/
+│   │   ├── polygons.shp                       # consolidated SAM–U-Net logs
+│   │   ├── centerlines.shp
+│   │   └── dedup_links.csv                    # overlap provenance
 │   ├── raw/sam_cnn_candidates.gpkg             # combined raw candidates; source = SAM or CNN
 │   ├── raw/sam_cnn_candidates.shp
 │   ├── selected/sam_cnn_candidates.gpkg        # optional CNN evidence selection + SAM
