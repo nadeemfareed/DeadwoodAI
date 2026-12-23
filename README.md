@@ -1,5 +1,7 @@
 # DeadwoodAI: Integrating SAM, CNNs, and GIS-Based Geometric Refinement for Automated Coarse Woody Debris Mapping from UAS Imagery
 
+![Illustrated UAV forest imagery with deadwood candidate and refined vector overlays](docs/images/deadwoodai_github_banner.png)
+
 [![CI](https://github.com/nadeemfareed/DeadwoodAI/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/nadeemfareed/DeadwoodAI/actions/workflows/ci.yml)
 [![Python 3.10–3.12](https://img.shields.io/badge/Python-3.10--3.12-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![GPL-3.0-only](https://img.shields.io/badge/License-GPL--3.0--only-2E6B57?logo=gnu&logoColor=white)](LICENSE)
@@ -18,13 +20,17 @@ Fareed, N. (2026). *DeadwoodAI: Integrating SAM, CNNs, and GIS-Based Geometric R
 }
 ```
 
-The same metadata are in [CITATION.cff](CITATION.cff), which GitHub uses to provide citation formats.
+The same metadata are in [CITATION.cff](CITATION.cff), which GitHub uses to provide citation formats. Cite the associated study separately when its publication details are available.
 
 **DeadwoodAI** maps downed deadwood (coarse woody debris, including fallen logs and branches) from georeferenced aerial imagery. The local-image workflow uses Segment Anything (SAM) to create candidate masks, GIS selection to derive pseudo-labels, a compact U-Net to learn pixel-wise wood probabilities, and GIS refinement to produce log polygons, centerlines, and summaries. It targets downed material, not standing dead trees.
 
-See the [complete workflow](docs/full_workflow.md) for RGB-guided label refinement, training, blended inference and GIS outputs.
+See the [complete study workflow](docs/full_workflow.md) for RGB-guided label refinement, training, blended inference and GIS outputs.
 
-This repository provides code and workflow documentation. Supply your own georeferenced imagery. Study datasets, figures and manuscript analyses are kept separately. The workflow downloads the pretrained SAM checkpoint on first use.
+The public repository includes the software and a small illustrative processing figure. Study orthomosaics, SAM annotations, trained weights, and full-resolution outputs are not included. Provide your own input imagery; the workflow downloads the pretrained SAM checkpoint on first use.
+
+## Test imagery
+
+Public UAS imagery for test cases can be discovered and downloaded from [OpenAerialMap](https://map.openaerialmap.org/#/-122.4151611328125,40.24179856487036,7). Coverage, image resolution, and available metadata vary by location. For the workflow, use a georeferenced orthomosaic that meets the input requirements below.
 
 ## Install
 
@@ -82,6 +88,8 @@ Run one command per orthomosaic. The output directory must be new or empty; exis
 deadwoodai workflow --input path/to/orthomosaic_rgb.tif --output results/site_01
 ```
 
+![Static portrait diagram of the DeadwoodAI processing workflow](docs/images/deadwoodai_workflow.png)
+
 The command processes the **full image extent** in tiles and runs these stages without a user-authored scene manifest:
 
 1. SAM segmentation and GIS selection of log-shaped polygons.
@@ -100,7 +108,7 @@ RGB is the consistent input for every scene. To give the U-Net additional RGB-de
 
 Each raw CNN GeoPackage also stores per-polygon mean/median/90th-percentile wood probability, the share of pixels with probability ≥0.75, and (when RGB channels can be identified) RGB means plus brownness, green-excess, NGRDI, and VARI proxies. These summarize pixel evidence for review; RGB proxies are not fixed rejection rules because their usefulness can vary by image and model.
 
-The experimental [RGB-guided pseudo-label refinement](docs/rgb_pseudolabel_refinement.md) uses indices to refine SAM-derived labels before RGB U-Net training. It includes a reusable command and limitations.
+The experimental [RGB-guided pseudo-label refinement](docs/rgb_pseudolabel_refinement.md) uses indices to refine SAM-derived labels before RGB U-Net training. It includes a reusable command, manuscript methods and limitations.
 
 For a more selective run, add `--min-object-probability 0.85`. This optional object-level gate retains a CNN polygon only when its mean pixel-wise P(wood) meets the threshold before CNN/combined GIS refinement. The unfiltered CNN polygons and raw combined layer are always preserved. The default is off to avoid discarding lower-confidence valid logs; choose a threshold for the application and review the per-polygon probability fields. SAM pseudo-label selection is unchanged.
 
@@ -156,9 +164,29 @@ SAM log selection still runs in this mode because its polygons are used to creat
 
 `workflow_manifest.json` records the inputs, selected label source, settings, output locations, and completion status. If SAM finds no selected logs, the manifest records the condition and the CNN stage is skipped.
 
+## Latest study workflow and examples
+
+The study compares three RGB U-Net training sets: screened sections, RGB/index-refined sections, and an additional strict shape screen. The RGB indices refine the provisional labels. The study U-Net receives RGB. The strict screen can remove genuine logs, so compare all three on matched areas before choosing a map.
+
+![Study workflow for the three label versions](docs/images/rgb_label_refinement_workflow.png)
+
+![Matched 50 m Lubrecht example showing the image, merged sections, growth, three label versions and three U-Net score maps](docs/images/lubrecht_50m_rgb_refinement.png)
+
+The Lubrecht example is an illustrative pilot window. The labels and models share study imagery. The example cannot establish independent accuracy. Orange indicates provisional wood in panels c–f. Red boundaries and cyan centerlines appear in panel b. Panels g–i use the same 0–1 score scale and hide scores below 0.10 for display.
+
+See [the study methods and commands](docs/rgb_pseudolabel_refinement.md) and [pixel coverage and neighborhood analysis](docs/pixel_neighborhood_coverage.md). The study refinement commands are experimental and run separately from the default `workflow` command.
+
+The [Lubrecht SAM label-refinement detail](docs/lubrecht_sam_refinement_figure.md) shows the 20 m window, RGB indices, proxy score, region growth, training labels and U-Net output. The page includes panel definitions, a PDF and a reproduction command.
+
 ## Interpretation and accuracy assessment
 
 The CNN is trained from SAM-derived pseudo-labels on the same image it predicts. These outputs are useful for mapping and workflow comparison, but they are **not an independent accuracy assessment** and the self-trained model may reproduce errors in its pseudo-labels. Report accuracy only after comparison with independently reviewed reference annotations. DeadwoodAI provides separate assessment commands; see `deadwoodai assess --help`.
+
+## Example processing figure
+
+![Examples of processing stages from study imagery](docs/images/real_uav_processing_stages_10m.png)
+
+Each row shows the same 10 m × 10 m image window across input imagery and processing stages. Examples illustrate the software output and are not independent validation samples. The source study imagery and layers are not distributed here.
 
 ## License
 

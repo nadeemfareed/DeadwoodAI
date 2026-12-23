@@ -1,0 +1,58 @@
+{
+  "site": "Lubrecht_RGB",
+  "crs": "EPSG:26912",
+  "bounds_utm": [
+    314701.4995155039,
+    5196657.166435575,
+    314721.4855862403,
+    5196677.151876795
+  ],
+  "center_utm": [
+    314711.4925508721,
+    5196667.159156185
+  ],
+  "center_longitude_latitude": [
+    -113.43259428119194,
+    46.89768597452638
+  ],
+  "png_pixels": [
+    2200,
+    1400
+  ],
+  "approximate_window_m": [
+    19.98607073642779,
+    19.985441219992936
+  ],
+  "panels": {
+    "a": "Selected SAM boundaries (red), unsmoothed merged centerlines (cyan)",
+    "b": "Pilot region growth (orange), screened section boundaries (cyan)",
+    "c": "Normalized ExG, (2G-R-B)/(R+G+B)",
+    "d": "VARI, (G-R)/(G+R-B), clipped to [-1,1]",
+    "e": "NGBDI, (G-B)/(G+B)",
+    "f": "Cross-fitted RGB proxy score within screened sections",
+    "g": "Training labels: orange grown wood, cyan retained seed, purple ignored candidate",
+    "h": "Full U-Net wood score from the RGB-refined-label model"
+  },
+  "display": {
+    "index_limits": [
+      [
+        -0.4,
+        0.4
+      ],
+      [
+        -0.5,
+        0.5
+      ],
+      [
+        -0.4,
+        0.4
+      ]
+    ],
+    "score_limits": [
+      0,
+      1
+    ],
+    "index_colors": "BrBG centered at zero",
+    "note": "Index display values beyond limits are clipped. No labels or scores are changed."
+  }
+}
