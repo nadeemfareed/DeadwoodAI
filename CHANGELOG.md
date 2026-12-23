@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.3.2 - 2026-12-23
+
+- Added workflow product sets for SAM, U-Net scores, U-Net pools/logs, and combined logs.
+- Added a product glossary, output paths, and PowerShell examples to the README.
 - Added per-stage and total elapsed wall-clock timing to new workflow manifests.
 
 ## 0.3.1 - 2026-12-11

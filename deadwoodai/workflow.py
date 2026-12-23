@@ -211,6 +211,7 @@ def run_workflow(
     min_object_probability=None,
     cnn_feature_recipe="rgb",
     refine_outputs=True,
+    product_set="all",
     seed=32,
     label_scheme="rgb_distribution_refined",
     compare_label_schemes=False,
@@ -226,6 +227,14 @@ def run_workflow(
     merging, straightening, and CWD reporting; SAM's log selection still runs
     because its polygons provide the CNN training labels.
     """
+    if product_set not in {"all", "sam", "scores", "unet", "combined"}:
+        raise ValueError(f"Unknown product set: {product_set}")
+    if not refine_outputs and product_set != "all":
+        raise ValueError("--skip-refinement is only available with --product-set all")
+    if product_set == "sam" and compare_label_schemes:
+        raise ValueError("--compare-label-schemes requires a U-Net product set")
+    if product_set in {"sam", "scores", "unet"} and min_object_probability is not None:
+        raise ValueError("--min-object-probability applies to the all or combined product set")
     input_image = Path(input_image).expanduser().resolve()
     output_dir = Path(output_dir).expanduser().resolve()
     if not input_image.is_file():
@@ -235,16 +244,17 @@ def run_workflow(
     if epochs < 1 or tile_size < 32 or batch_size < 1 or max_tiles < 2:
         raise ValueError("Use epochs >= 1, tile_size >= 32, batch_size >= 1 and max_tiles >= 2")
     from deadwoodai.learning.features import FEATURE_RECIPES
-    try:
-        from deadwoodai.learning.pseudo_labels import LABEL_FILES, SCHEMES, prepare_initial
-        from deadwoodai.learning.refinement import refine as refine_labels
-    except ImportError as exc:
-        raise RuntimeError(
-            "The workflow requires scikit-image. Install with "
-            "`python -m pip install -e '.[cnn,refinement]'`."
-        ) from exc
-    if label_scheme not in SCHEMES:
-        raise ValueError(f"Unknown label scheme: {label_scheme}")
+    if product_set != "sam":
+        try:
+            from deadwoodai.learning.pseudo_labels import LABEL_FILES, SCHEMES, prepare_initial
+            from deadwoodai.learning.refinement import refine as refine_labels
+        except ImportError as exc:
+            raise RuntimeError(
+                "The U-Net workflow requires scikit-image. Install with "
+                "`python -m pip install -e '.[cnn,refinement]'`."
+            ) from exc
+        if label_scheme not in SCHEMES:
+            raise ValueError(f"Unknown label scheme: {label_scheme}")
     if inset_m is not None:
         warnings.warn("inset_m is unused by the label schemes", DeprecationWarning, stacklevel=2)
     if not 0 < background_weight <= 1 or not 0 < pseudo_weight <= 1:
@@ -268,6 +278,7 @@ def run_workflow(
     state = {
         "deadwoodai_version": __version__, "created_utc": started,
         "input_image": str(input_image), "output_dir": str(output_dir),
+        "product_set": product_set,
         "status": "running", "stage": "preflight",
         "timing": {"stages": {}},
     }
@@ -326,6 +337,18 @@ def run_workflow(
             "centerline_vector": str(sam_post_dir / "logs_centerlines.shp"),
             "centerline_count": _feature_count(sam_post_dir / "logs_centerlines.shp"),
         }
+        sam_outputs = {
+            "rgb_extent": str(rgb_extent),
+            "sam_raw_candidate_vector": str(raw_sam) if raw_sam.is_file() else None,
+            "sam_selected_log_polygons": str(sam_selected_vector) if sam_selected_vector.is_file() else None,
+            "sam_refined_log_polygons": str(sam_vector) if sam_vector.is_file() else None,
+            "sam_centerlines": str(sam_post_dir / "logs_centerlines.shp")
+            if (sam_post_dir / "logs_centerlines.shp").is_file() else None,
+        }
+        if product_set == "sam":
+            state.update(status="complete", stage="complete_sam", outputs=sam_outputs)
+            _write_manifest(manifest_path, state)
+            return state
         if selected_sam_logs == 0:
             state.update(
                 status="complete_no_sam_log_candidates",
@@ -405,18 +428,12 @@ def run_workflow(
             score_classes = export_jenks_classes(probability_path, output_dir / "cnn" / "score_classes")
 
         unet_products_dir = output_dir / "cnn" / "unet_products_t050"
-        if refine_outputs:
+        if refine_outputs and product_set != "scores":
             from deadwoodai.post.unet_products import export_unet_products
             state.update(stage="export_unet_pools_and_logs")
             _write_manifest(manifest_path, state)
             with _timed_stage(state, "export_unet_pools_and_logs"):
                 state["unet_products_t050"] = export_unet_products(probability_path, unet_products_dir)
-            from deadwoodai.post.combine_log_candidates import combine_logs
-            combined_logs_dir = output_dir / "outputs" / "combined_logs_t050"
-            with _timed_stage(state, "combine_sam_unet_logs"):
-                state["combined_logs_t050"] = combine_logs(
-                    sam_post_dir / "logs_merged.shp", unet_products_dir / "logs_Unet.shp",
-                    probability_path, combined_logs_dir)
 
         state["label_schemes"] = {"primary": label_scheme, "alternatives": {}}
         if compare_label_schemes:
@@ -450,9 +467,17 @@ def run_workflow(
                                     core=256, stride=192, halo=64)
                 with _timed_stage(state, f"classify_{scheme}"):
                     export_jenks_classes(alt_probability, alt_dir / "score_classes")
-                if refine_outputs:
+                if refine_outputs and product_set != "scores":
                     with _timed_stage(state, f"unet_pools_and_logs_{scheme}"):
                         export_unet_products(alt_probability, alt_dir / "unet_products_t050")
+                if product_set in {"scores", "unet"}:
+                    state["label_schemes"]["alternatives"][scheme] = {
+                        "status": "complete", "checkpoint": str(alt_checkpoint),
+                        "probability_raster": str(alt_probability),
+                        "score_classes": str(alt_dir / "score_classes"),
+                        "unet_products": str(alt_dir / "unet_products_t050") if product_set == "unet" else None,
+                    }
+                    continue
                 alt_candidates = alt_dir / "cnn_candidates.gpkg"
                 with _timed_stage(state, f"vectorize_{scheme}"):
                     vectorize_probability(alt_probability, alt_candidates, threshold=threshold,
@@ -463,7 +488,7 @@ def run_workflow(
                                               image_path=input_image)
                     alt_count = _feature_count(alt_candidates)
                     alt_shp = _candidate_shapefile(alt_candidates, alt_count)
-                if refine_outputs and alt_count:
+                if refine_outputs and alt_count and product_set == "all":
                     from deadwoodai.post.profiles import get_post_profile
                     with _timed_stage(state, f"gis_{scheme}"):
                         _run_geometry_refinement(alt_candidates, alt_dir / "refined", input_image,
@@ -473,9 +498,33 @@ def run_workflow(
                     "probability_raster": str(alt_probability), "score_classes": str(alt_dir / "score_classes"),
                     "candidate_vector": str(alt_candidates), "candidate_count": alt_count,
                     "candidate_shapefile": str(alt_shp) if alt_shp else None,
-                    "refined_directory": str(alt_dir / "refined") if refine_outputs and alt_count else None,
+                    "refined_directory": str(alt_dir / "refined") if refine_outputs and alt_count and product_set == "all" else None,
                 }
             _write_manifest(manifest_path, state)
+
+        if product_set in {"scores", "unet"}:
+            state["cnn"] = {
+                "checkpoint": str(checkpoint), "probability_raster": str(probability_path),
+                "label_scheme": label_scheme, "score_thresholds": score_classes["thresholds"],
+            }
+            state.update(status="complete", stage=f"complete_{product_set}", outputs={
+                **sam_outputs,
+                "training_dataset_manifest": str(dataset_path), "model_checkpoint": str(checkpoint),
+                "cnn_wood_probability_raster": str(probability_path),
+                "cnn_wood_score_classes": str(output_dir / "cnn" / "score_classes" / "wood_score_classes.tif"),
+                "cnn_score_classification": str(output_dir / "cnn" / "score_classes" / "classification.json"),
+                "unet_pools_and_logs_directory": str(unet_products_dir) if product_set == "unet" else None,
+            })
+            _write_manifest(manifest_path, state)
+            return state
+
+        if refine_outputs:
+            from deadwoodai.post.combine_log_candidates import combine_logs
+            combined_logs_dir = output_dir / "outputs" / "combined_logs_t050"
+            with _timed_stage(state, "combine_sam_unet_logs"):
+                state["combined_logs_t050"] = combine_logs(
+                    sam_post_dir / "logs_merged.shp", unet_products_dir / "logs_Unet.shp",
+                    probability_path, combined_logs_dir)
 
         candidate_path = output_dir / "cnn" / "cnn_candidates.gpkg"
         state.update(stage="cnn_vectorization", cnn_candidate_vector=str(candidate_path))
@@ -608,7 +657,7 @@ def run_workflow(
             cnn_refined_products=str(cnn_refined_dir),
         )
         _write_manifest(manifest_path, state)
-        cnn_refinement_count = _feature_count(cnn_refinement_input)
+        cnn_refinement_count = _feature_count(cnn_refinement_input) if product_set == "all" else 0
         if cnn_refinement_count:
             with _timed_stage(state, "cnn_geometry_refinement"):
                 _run_geometry_refinement(cnn_refinement_input, cnn_refined_dir, input_image, profile)
@@ -629,6 +678,8 @@ def run_workflow(
                 "refined_polygon_vector": None, "refined_polygon_count": 0,
                 "centerline_vector": None, "centerline_count": 0,
                 "refinement_note": (
+                    "Standalone CNN GIS refinement was not requested."
+                    if product_set == "combined" else
                     "No CNN candidates met the requested mean-probability threshold."
                     if cnn_candidate_count else "No CNN candidate polygons were generated."
                 ),

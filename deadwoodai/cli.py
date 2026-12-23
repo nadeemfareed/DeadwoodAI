@@ -416,6 +416,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     wf.add_argument("--input", required=True, type=Path, help="Georeferenced RGB GeoTIFF")
     wf.add_argument("--output", required=True, type=Path, help="New output directory (must be empty)")
+    wf.add_argument(
+        "--product-set", choices=["all", "sam", "scores", "unet", "combined"], default="all",
+        help=("Choose outputs: all (default), SAM only, U-Net scores/classes, "
+              "U-Net pools/logs, or combined SAM–U-Net logs and reports. "
+              "U-Net options first generate SAM training labels."),
+    )
     wf.add_argument("--device", choices=["auto", "cpu", "cuda"], default="auto")
     wf.add_argument("--epochs", type=int, default=20)
     wf.add_argument("--tile-size", type=int, default=128)
@@ -933,6 +939,13 @@ def main() -> int:
     if args.cmd == "workflow":
         from deadwoodai.workflow import run_workflow
 
+        if args.skip_refinement and args.product_set != "all":
+            p.error("--skip-refinement is only available with --product-set all")
+        if args.product_set == "sam" and args.compare_label_schemes:
+            p.error("--compare-label-schemes requires a U-Net product set")
+        if args.product_set in {"sam", "scores", "unet"} and args.min_object_probability is not None:
+            p.error("--min-object-probability applies to the all or combined product set")
+
         result = run_workflow(
             args.input, args.output, device=args.device, epochs=args.epochs,
             tile_size=args.tile_size, batch_size=args.batch_size,
@@ -946,13 +959,21 @@ def main() -> int:
             grid_cell_m=args.grid_cell_m, ripley=not args.no_ripley,
             refine_outputs=not args.skip_refinement,
             label_scheme=args.label_scheme, compare_label_schemes=args.compare_label_schemes,
+            product_set=args.product_set,
         )
         print(f"\n[{result['status'].upper()}] Workflow {result['status']}")
         print(f"  Output   : {args.output.expanduser().resolve()}")
         print(f"  Manifest : {args.output.expanduser().resolve() / 'workflow_manifest.json'}")
         if result.get("outputs"):
             outputs = result["outputs"]
-            print(f"  CNN raw polygons: {outputs['cnn_raw_candidate_polygons_gpkg']}")
+            if outputs.get("cnn_raw_candidate_polygons_gpkg"):
+                print(f"  CNN raw polygons: {outputs['cnn_raw_candidate_polygons_gpkg']}")
+            if outputs.get("cnn_wood_probability_raster"):
+                print(f"  U-Net scores: {outputs['cnn_wood_probability_raster']}")
+            if outputs.get("sam_refined_log_polygons"):
+                print(f"  SAM polygons: {outputs['sam_refined_log_polygons']}")
+            if outputs.get("unet_pools_and_logs_directory"):
+                print(f"  U-Net pools/logs: {outputs['unet_pools_and_logs_directory']}")
             if outputs.get("cnn_refined_log_polygons"):
                 print(f"  CNN refined polygons: {outputs['cnn_refined_log_polygons']}")
             if outputs.get("refined_log_polygons_shp"):
