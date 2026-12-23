@@ -1,7 +1,5 @@
 # DeadwoodAI: A Hybrid Deep Learning and GIS Framework for Spatially Explicit Deadwood Mapping from UAS Imagery
 
-![Illustrated UAV forest imagery with deadwood candidate and refined vector overlays](docs/images/deadwoodai_github_banner.png)
-
 [![CI](https://github.com/nadeemfareed/DeadwoodAI/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/nadeemfareed/DeadwoodAI/actions/workflows/ci.yml)
 [![Python 3.10–3.12](https://img.shields.io/badge/Python-3.10--3.12-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![GPL-3.0-only](https://img.shields.io/badge/License-GPL--3.0--only-2E6B57?logo=gnu&logoColor=white)](LICENSE)
@@ -32,11 +30,7 @@ above 0.50. The logs use the SAM geometry profile and include centerlines.
 See the [log-density benchmark guide](docs/log_density_benchmarks.md) for
 generating review plots locally. Generated benchmark data are excluded from Git.
 
-The repository includes the software and resampled example panels. Provide your own input imagery. The workflow downloads the pretrained SAM checkpoint on first use.
-
-## Test imagery
-
-Public UAS imagery for test cases can be discovered and downloaded from [OpenAerialMap](https://map.openaerialmap.org/#/-122.4151611328125,40.24179856487036,7). Coverage, image resolution, and available metadata vary by location. For the workflow, use a georeferenced orthomosaic that meets the input requirements below.
+This repository provides code and workflow documentation. Supply your own georeferenced imagery. Study datasets, figures and manuscript analyses are kept separately. The workflow downloads the pretrained SAM checkpoint on first use.
 
 ## Install
 
@@ -94,15 +88,13 @@ Run one command per orthomosaic. The output directory must be new or empty; exis
 deadwoodai workflow --input path/to/orthomosaic_rgb.tif --output results/site_01
 ```
 
-![Static portrait diagram of the DeadwoodAI processing workflow](docs/images/deadwoodai_workflow.png)
-
 The command saves the RGB extent as `rgb.tif` and processes that **full image extent** in tiles without a user-authored scene manifest. It runs these stages:
 
 1. SAM segmentation and GIS selection of log-shaped polygons.
 2. Merge overlapping or edge-sharing polygons, grow RGB-similar regions from centerlines, and screen sections by geometry. A guarded exterior ring supplies provisional background and the eastern 20% is held out of training.
 3. Refine labels with a spatially cross-fitted RGB/index proxy model. Train a three-band U-Net on the recommended distribution-refined labels and predict the full image with cosine-blended tiles.
 4. Export continuous scores, low/medium/high score classes and a binary candidate map. Convert scores to polygons at 0.35 and 0.20 and retain separate SAM and CNN products.
-5. Conservative GIS refinement of CNN and combined candidates. The CNN profile screens area, length, and extreme shapes without requiring a high elongation or low compactness score, which can discard valid irregular or fragmented logs.
+5. GIS refinement of CNN and combined candidates. The workflow also exports U-Net pools above 0.50 and a separate log subset screened using the SAM geometry profile, with centerlines.
 
 The SAM and CNN layers remain separate throughout the run. The CNN predicts over the full image and can detect objects beyond the SAM pseudo-label polygons used for training.
 
@@ -148,6 +140,7 @@ results/site_01/
 │   ├── training/model/last_model.pt
 │   ├── wood_probability.tif
 │   ├── score_classes/                          # Jenks classes and break report
+│   ├── unet_products_t050/                     # U-Net pools, logs and centerlines
 │   ├── alternatives/<scheme>/                  # optional comparison runs
 │   ├── cnn_candidates.gpkg                     # raw CNN polygons (source = CNN)
 │   ├── cnn_candidates.shp                      # same raw detections as SHP
@@ -157,6 +150,7 @@ results/site_01/
 │       ├── logs_merged_straightened.shp        # refined CNN polygons
 │       └── logs_centerlines.shp
 ├── outputs/
+│   ├── combined_logs_t050/                    # consolidated SAM and U-Net logs
 │   ├── raw/sam_cnn_candidates.gpkg             # combined raw candidates; source = SAM or CNN
 │   ├── raw/sam_cnn_candidates.shp
 │   ├── selected/sam_cnn_candidates.gpkg        # optional CNN evidence selection + SAM
@@ -186,24 +180,6 @@ SAM log selection still runs in this mode because its polygons are used to creat
 ## Interpretation and accuracy assessment
 
 The CNN is trained from SAM-derived pseudo-labels on the same image it predicts. These outputs are useful for mapping and workflow comparison, but they are **not an independent accuracy assessment** and the self-trained model may reproduce errors in its pseudo-labels. Report accuracy only after comparison with independently reviewed reference annotations. DeadwoodAI provides separate assessment commands; see `deadwoodai assess --help`.
-
-## RGB and wood-score examples
-
-Each pair shows the same 30 m x 30 m window in RGB and the continuous U-Net wood score. All score panels use a common 0-1 scale. The scores are uncalibrated and the examples do not measure accuracy.
-
-### Lubrecht
-
-![Lubrecht RGB and U-Net wood score](docs/images/site_examples/Lubrecht_RGB.png)
-
-### 6b3
-
-![6b3 RGB and U-Net wood score](docs/images/site_examples/6b3.png)
-
-### Franza
-
-![Franza RGB and U-Net wood score](docs/images/site_examples/Franza.png)
-
-[Image credits and selection notes](docs/site_examples.md). Full orthomosaics and GIS layers are not distributed here.
 
 ## License
 

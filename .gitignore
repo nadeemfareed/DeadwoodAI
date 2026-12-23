@@ -60,3 +60,22 @@ manifest.json
 # Operating-system files
 .DS_Store
 Thumbs.db
+
+# Study data and publication materials stay outside Git
+*.png
+*.jpg
+*.jpeg
+*.pdf
+*.docx
+*.xlsx
+*.csv
+*.parquet
+*.npy
+*.npz
+docs/images/
+docs/figures/
+docs/study/
+docs/tables/
+docs/site_examples.md
+tests/fixtures/
+scripts/make_readme_workflow.py
